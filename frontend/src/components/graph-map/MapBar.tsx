@@ -2,6 +2,7 @@ import {
   ChartColumnIcon,
   LoaderCircleIcon,
   ScanIcon,
+  ShareIcon,
   TriangleAlertIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -27,6 +28,8 @@ interface Props {
   onStats: () => void
   onZoom: (factor: number) => void
   onFit: () => void
+  /** Left out while there is nothing to export. */
+  onExport?: () => void
 }
 
 const COLOR_MODES: { value: ColorBy; label: string }[] = [
@@ -116,6 +119,15 @@ export function MapBar(props: Props) {
         </IconButton>
         <IconButton variant="ghost" size="icon-sm" label="Pokaż wszystko (F)" onClick={props.onFit}>
           <ScanIcon />
+        </IconButton>
+        <IconButton
+          variant="ghost"
+          size="icon-sm"
+          label="Eksportuj do GraphML"
+          disabled={!props.onExport}
+          onClick={props.onExport}
+        >
+          <ShareIcon />
         </IconButton>
       </span>
     </div>

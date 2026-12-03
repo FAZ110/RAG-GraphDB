@@ -11,6 +11,7 @@ import type {
   CanvasHighlight,
   CanvasNode,
 } from '@/components/canvas/types'
+import { downloadGraphml } from '@/lib/graphml'
 import { fetchSubgraph, updateAnalysis } from '@/services/analyses'
 import type { LoadedNode } from '@/types'
 import type { Analysis, PlacedId, SourceArticle, Viewport } from '@/types/analysis'
@@ -282,9 +283,16 @@ export function useAnalysisEditor(
     setSelection((s) => s.filter((id) => !removed.includes(id)))
   }
 
+  const shownName = name || (save.id ? DEFAULT_NAME : firstName || DEFAULT_NAME)
+
   return {
     doc,
-    name: name || (save.id ? DEFAULT_NAME : firstName || DEFAULT_NAME),
+    name: shownName,
+    /** Fetched afresh: the canvas may still be waiting for the links of what was just added. */
+    exportGraph: () =>
+      void fetchSubgraph(spaceId, ids)
+        .then(({ nodes, edges }) => downloadGraphml(shownName, nodes, edges))
+        .catch((error: Error) => toast.error(error.message)),
     rename: (next: string) => {
       setName(next)
       if (save.id) rename.mutate(next)

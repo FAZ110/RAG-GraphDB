@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   Redo2Icon,
   ScanIcon,
+  ShareIcon,
   Undo2Icon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -24,6 +25,8 @@ interface Props {
   onRedo: () => void
   onZoom: (factor: number) => void
   onFit: () => void
+  /** Left out while there is nothing to export. */
+  onExport?: () => void
 }
 
 export function EditorBar(props: Props) {
@@ -85,6 +88,16 @@ export function EditorBar(props: Props) {
         </IconButton>
         <IconButton variant="ghost" size="icon-sm" label="Pokaż wszystko (F)" onClick={props.onFit}>
           <ScanIcon />
+        </IconButton>
+        <IconButton
+          variant="ghost"
+          size="icon-sm"
+          label="Eksportuj do GraphML"
+          disabled={!props.onExport}
+          onClick={props.onExport}
+          className="hidden md:inline-flex"
+        >
+          <ShareIcon />
         </IconButton>
       </span>
     </div>

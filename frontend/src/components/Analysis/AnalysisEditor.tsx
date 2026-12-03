@@ -325,6 +325,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
             onRedo={editor.redo}
             onZoom={(f) => canvas.current?.zoomBy(f)}
             onFit={() => canvas.current?.fit()}
+            onExport={editor.doc.entities.size ? editor.exportGraph : undefined}
           />
         </div>
         <WindowLayer
