@@ -42,6 +42,7 @@ import { ENTITY_FORMS, pluralForm } from '@/components/Spaces/spaceText'
 import { WindowLayer } from '@/components/workspace/WindowLayer'
 import { inkFor, inkTint } from '@/design/inks'
 import { staggerDelay } from '@/design/motion'
+import { downloadGraphml } from '@/lib/graphml'
 import { cn } from '@/lib/utils'
 import { fetchArticle, fetchNeighbours } from '@/services/api'
 import type { OverviewResponse, Space } from '@/types'
@@ -386,6 +387,11 @@ export function SpaceMap({ space, spaces, focus, ask, onAsked }: Props) {
         : null
 
   const empty = data && data.nodes.length === 0
+  const exportGraph = ({ nodes, edges, total_nodes }: OverviewResponse) => {
+    downloadGraphml(space.name, nodes, edges)
+    if (total_nodes > nodes.length)
+      toast(`Wyeksportowano ${nodes.length} z ${total_nodes} encji, te widoczne na mapie`)
+  }
   const selectedEdge = data?.edges.find((e) => e.id === selectedEdgeId) ?? null
 
   return createPortal(
@@ -444,6 +450,7 @@ export function SpaceMap({ space, spaces, focus, ask, onAsked }: Props) {
             onStats={() => setStatsOpen((open) => !open)}
             onZoom={(f) => map.current?.zoomBy(f)}
             onFit={() => map.current?.fit()}
+            onExport={data && !empty ? () => exportGraph(data) : undefined}
           />
         </div>
 
