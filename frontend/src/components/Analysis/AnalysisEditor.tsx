@@ -2,8 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   BlendIcon,
   CircleDotDashedIcon,
-  CirclePlusIcon,
-  Link2Icon,
+  PlusIcon,
   NewspaperIcon,
   RouteIcon,
   WaypointsIcon,
@@ -19,8 +18,9 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { GraphCanvas } from '@/components/canvas/GraphCanvas'
-import { Modal } from '@/components/deck'
-import { EdgeTypeForm, NodeForm } from '@/components/graph-map/EditForms'
+import { IconButton } from '@/components/deck'
+import { NodeCreateModal } from '@/components/graph-map/EditForms'
+import { MapPickBar } from '@/components/graph-map/MapPickBar'
 import type { CanvasHandle, Insets } from '@/components/canvas/types'
 import { ArticlePreview } from '@/components/Spaces/preview/ArticlePreview'
 import { inkFor, inkTint } from '@/design/inks'
@@ -76,7 +76,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
   const [blank, setBlank] = useState(false)
   // Local edits: the new entity's form, the two entities about to be linked, the picked relation.
   const [creating, setCreating] = useState(false)
-  const [linkPair, setLinkPair] = useState<[string, string] | null>(null)
+  const [linking, setLinking] = useState<{ from: string; to: string | null } | null>(null)
   const [edgeId, setEdgeId] = useState<string | null>(null)
   const { proposal, selected, selectedPlaced } = editor
   const onCanvas = [...editor.doc.entities.keys()]
@@ -141,7 +141,6 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
     if (tool === 'mentions') void proposal.mentions(placed[0])
     if (tool === 'common') void proposal.common(placed)
     if (tool === 'path') void proposal.path(placed[0], placed[1])
-    if (tool === 'link') setLinkPair([ids[0], ids[1]])
   })
   const tools = {
     expand: () => picks.start('expand', selected),
@@ -150,7 +149,6 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
     path: () => picks.start('path', selected),
     query: () => queryHost.current?.toggle(selectedPlaced.map((p) => p.node)),
     create: () => setCreating(true),
-    link: () => picks.start('link', selected),
   }
   const edge = (edgeId && editor.edges.find((e) => e.id === edgeId && !e.ghost)) || null
   const nameOf = (id: string) => editor.doc.entities.get(id)?.node.name ?? id
@@ -176,6 +174,12 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
   // While a tool waits for entities, a click on one picks it instead of selecting it alone.
   const onSelect = (ids: string[]) => {
     if (ids.length) setEdgeId(null)
+    // Linking waits for the second entity; clicking it fills the pair instead of selecting.
+    if (linking && !linking.to) {
+      const to = ids.find((id) => id !== linking.from)
+      if (to) setLinking({ ...linking, to })
+      return
+    }
     if (!picks.picking) return editor.select(ids)
     const current = picks.picking.ids
     const tapped = ids.find((id) => !current.includes(id)) ?? (ids.length === 1 ? ids[0] : null)
@@ -203,8 +207,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
         return tools.query()
       case 'create':
         return tools.create()
-      case 'link':
-        return tools.link()
+
       case 'fit':
         return canvas.current?.fit()
       case 'tidy':
@@ -215,6 +218,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
         return editor.acceptAll()
       case 'escape':
         if (picks.picking) return picks.cancel()
+        if (linking) return setLinking(null)
         if (proposal.view || proposal.looking || proposal.error) return proposal.dismiss()
         if (edge) return setEdgeId(null)
         return editor.select([])
@@ -261,6 +265,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
         overridden={one.overridden}
         onEdit={(fields) => editor.editEntity(one.node.id, fields)}
         onRestore={(field) => editor.restoreField(one.node.id, field)}
+        onLink={() => setLinking({ from: one.node.id, to: null })}
       />
     ) : selectedPlaced.length > 1 ? (
       <SelectionInspector
@@ -286,7 +291,24 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
 
   // What the dock opens onto: picking for a tool first, then the search while it has focus,
   // then what the last lookup found.
-  const content = picks.picking ? (
+  const content = linking ? (
+    <MapPickBar
+      kind="link"
+      from={{ id: linking.from, name: nameOf(linking.from) }}
+      to={linking.to ? { id: linking.to, name: nameOf(linking.to) } : null}
+      pending={false}
+      error={null}
+      note="Powiązanie zostanie tylko w tej analizie."
+      onConfirm={(type) => {
+        if (!linking.to || !type) return
+        editor.link(linking.from, linking.to, type)
+        editor.select([linking.from])
+        setLinking(null)
+      }}
+      onSwap={() => linking.to && setLinking({ from: linking.to, to: linking.from })}
+      onCancel={() => setLinking(null)}
+    />
+  ) : picks.picking ? (
     <PickBar
       tool={picks.picking.tool}
       picked={picks.picking.ids.flatMap((id) => editor.doc.entities.get(id)?.node ?? [])}
@@ -309,7 +331,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
     />
   ) : null
   const bar = content && {
-    key: picks.picking ? 'pick' : browse.open ? 'search' : 'proposal',
+    key: linking ? 'link' : picks.picking ? 'pick' : browse.open ? 'search' : 'proposal',
     content,
   }
 
@@ -424,9 +446,17 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
           style={{ animationDelay: `${staggerDelay(1)}s` }}
           className="deck-land relative z-10 flex justify-center"
         >
-          <Dock bar={bar}>
+          <Dock bar={bar} wide>
             <DockSearch search={browse} inputRef={search} />
             <span className="mx-1 h-6 w-px bg-line" />
+            <IconButton
+              variant="ghost"
+              size="icon-sm"
+              label="Nowa encja (N)"
+              onClick={tools.create}
+            >
+              <PlusIcon />
+            </IconButton>
             <ToolButton
               label="Rozwiń powiązania"
               short="Rozwiń"
@@ -473,25 +503,6 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
               <WaypointsIcon />
             </ToolButton>
             <span className="mx-1 h-6 w-px bg-line" />
-            <ToolButton
-              label="Nowa encja w tej analizie"
-              short="Nowa"
-              hotkey="N"
-              active={creating}
-              onClick={tools.create}
-            >
-              <CirclePlusIcon />
-            </ToolButton>
-            <ToolButton
-              label="Połącz w tej analizie"
-              short="Połącz"
-              hotkey="K"
-              active={picks.picking?.tool === 'link' || linkPair !== null}
-              onClick={tools.link}
-            >
-              <Link2Icon />
-            </ToolButton>
-            <span className="mx-1 h-6 w-px bg-line" />
             <TidyButton
               label={selectedPlaced.length > 1 ? 'Ułóż zaznaczone' : 'Uporządkuj wszystko'}
               short={selectedPlaced.length > 1 ? 'Zaznaczone' : 'Układ'}
@@ -502,57 +513,24 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
         </div>
       </div>
 
-      <Modal
+      <NodeCreateModal
         open={creating}
         onOpenChange={setCreating}
         title="Nowa encja"
-        className="inset-x-3 top-[15vh] mx-auto max-w-md p-6"
-      >
-        <h2 className="mb-1 text-title text-fg">Nowa encja</h2>
-        <p className="mb-4 text-sm text-fg-subtle">
-          Tylko w tej analizie; graf przestrzeni zostaje bez zmian.
-        </p>
-        {creating && (
-          <NodeForm
-            initial={{ name: '', label: '', description: null, aliases: [] }}
-            spaceId={space.id}
-            pending={false}
-            error={null}
-            submitLabel="Dodaj"
-            onSubmit={(fields) => {
-              editor.createLocal(fields)
-              setCreating(false)
-            }}
-            onCancel={() => setCreating(false)}
-          />
-        )}
-      </Modal>
-      <Modal
-        open={linkPair !== null}
-        onOpenChange={(open) => !open && setLinkPair(null)}
-        title="Połącz"
-        className="inset-x-3 top-[15vh] mx-auto max-w-md p-6"
-      >
-        {linkPair && (
-          <>
-            <h2 className="mb-1 text-title text-fg">Połącz w tej analizie</h2>
-            <p className="mb-4 text-sm text-fg-subtle">
-              {nameOf(linkPair[0])} → {nameOf(linkPair[1])}
-            </p>
-            <EdgeTypeForm
-              initial=""
-              pending={false}
-              error={null}
-              submitLabel="Połącz"
-              onSubmit={(type) => {
-                editor.link(linkPair[0], linkPair[1], type)
-                setLinkPair(null)
-              }}
-              onCancel={() => setLinkPair(null)}
-            />
-          </>
-        )}
-      </Modal>
+        note="Zostanie tylko w tej analizie; graf przestrzeni się nie zmieni."
+        existingLabel="Dodaj tę"
+        spaceId={space.id}
+        pending={false}
+        error={null}
+        onSubmit={(fields) => {
+          editor.createLocal(fields)
+          setCreating(false)
+        }}
+        onShowExisting={(id) => {
+          void editor.place(id)
+          setCreating(false)
+        }}
+      />
       <QueryHost
         ref={queryHost}
         spaceId={space.id}

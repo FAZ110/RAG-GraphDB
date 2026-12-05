@@ -3,6 +3,7 @@ import {
   NewspaperIcon,
   PencilIcon,
   RouteIcon,
+  SplineIcon,
   Trash2Icon,
   Undo2Icon,
 } from 'lucide-react'
@@ -34,6 +35,8 @@ interface Props {
   overridden?: readonly EntityField[]
   onEdit: (fields: NodeFields) => void
   onRestore: (field: EntityField) => void
+  /** Pick the entity to link this one to, as on the space map. */
+  onLink: () => void
 }
 
 const FIELD_NAMES: Record<EntityField, string> = {
@@ -55,6 +58,7 @@ export function EntityInspector({
   overridden = [],
   onEdit,
   onRestore,
+  onLink,
 }: Props) {
   const [editing, setEditing] = useState(false)
   const description = node.properties.description as string | null | undefined
@@ -69,24 +73,14 @@ export function EntityInspector({
         </span>
       }
       aside={
-        <div className="flex items-center gap-1">
-          <IconButton
-            variant="ghost"
-            size="icon-sm"
-            label="Edytuj w tej analizie"
-            onClick={() => setEditing(true)}
-          >
-            <PencilIcon />
-          </IconButton>
-          <IconButton
-            variant="remove"
-            size="icon-sm"
-            label={local ? 'Usuń' : 'Usuń z analizy'}
-            onClick={onRemove}
-          >
-            <Trash2Icon />
-          </IconButton>
-        </div>
+        <IconButton
+          variant="remove"
+          size="icon-sm"
+          label={local ? 'Usuń' : 'Usuń z analizy'}
+          onClick={onRemove}
+        >
+          <Trash2Icon />
+        </IconButton>
       }
     >
       {editing ? (
@@ -172,6 +166,17 @@ export function EntityInspector({
                 </Button>
               </div>
             )}
+            {/* The same edits as on the space map, kept to this analysis. */}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                <PencilIcon />
+                Edytuj
+              </Button>
+              <Button size="sm" variant="secondary" onClick={onLink}>
+                <SplineIcon />
+                Powiąż z…
+              </Button>
+            </div>
           </div>
           {!local && (
             <>

@@ -17,7 +17,6 @@ export type EditorKey =
   | 'redo'
   | 'selectAll'
   | 'create'
-  | 'link'
 
 const isTyping = (target: EventTarget | null) => {
   const el = target as HTMLElement | null
@@ -35,7 +34,6 @@ const LETTERS: Record<string, EditorKey> = {
   f: 'fit',
   l: 'tidy',
   n: 'create',
-  k: 'link',
 }
 
 function keyOf(e: KeyboardEvent): EditorKey | null {

@@ -179,8 +179,7 @@ function placedChange(id: string, placed: Placed): PlacedChange {
   const fields = fieldsOf(placed.node)
   if (placed.local) change.local = fields
   // Sent whole every time, so an override undone, or gone with the entity, is gone on the server.
-  else
-    change.overrides = Object.fromEntries((placed.overridden ?? []).map((f) => [f, fields[f]]))
+  else change.overrides = Object.fromEntries((placed.overridden ?? []).map((f) => [f, fields[f]]))
   return change
 }
 

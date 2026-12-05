@@ -7,6 +7,8 @@ interface Props {
   /** Opened onto the tools: the search's list, a proposal or a lookup; keyed by which. */
   bar: { key: string; content: ReactNode } | null
   children: ReactNode
+  /** Room for more tools beside the search, so its hint is not cut off. */
+  wide?: boolean
 }
 
 /**
@@ -14,9 +16,9 @@ interface Props {
  * What opens lies over the panels instead of pushing them aside, framed as one with the tools.
  * On phones the dock sits at the top, so it opens downwards instead.
  */
-export function Dock({ bar, children }: Props) {
+export function Dock({ bar, children, wide = false }: Props) {
   return (
-    <div className="pointer-events-auto relative w-full max-w-2xl">
+    <div className={cn('pointer-events-auto relative w-full', wide ? 'max-w-3xl' : 'max-w-2xl')}>
       <AnimatePresence initial={false} mode="wait">
         {bar && (
           <motion.div
