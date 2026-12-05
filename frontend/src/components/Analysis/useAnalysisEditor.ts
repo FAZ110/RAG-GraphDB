@@ -46,6 +46,7 @@ import {
   shownEdges,
   undone,
   unlinking,
+  revealing,
 } from './state/canvasDoc'
 import type { Placed } from './state/canvasDoc'
 import { useAutosave } from './state/useAutosave'
@@ -135,6 +136,7 @@ export function useAnalysisEditor(
   const firstName = doc.entities.values().next().value?.node.name
   const proposal = useProposal(spaceId, () => ({
     onCanvas: doc.entities,
+    links: doc.links,
     viewCenter: canvas.current?.center() ?? { x: 0, y: 0 },
   }))
 
@@ -268,8 +270,12 @@ export function useAnalysisEditor(
 
   // Ghosts were already laid out where they would settle, so taking them moves nothing.
   const add = (added: LoadedNode[], spots: { x: number; y: number }[]) => {
-    setDoc((d) => changed(d, addition(added, spots), `Dodano: ${names(added)}`))
-    proposal.take(added.map((n) => n.id))
+    const ids = added.map((n) => n.id)
+    const edges = view?.proposal.edges ?? []
+    setDoc((d) =>
+      changed(d, addition(added, spots), `Dodano: ${names(added)}`, revealing(d, edges, ids))
+    )
+    proposal.take(ids)
   }
 
   const acceptGhost = (id: string) => {

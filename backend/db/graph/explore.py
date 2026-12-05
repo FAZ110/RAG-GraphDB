@@ -1,3 +1,6 @@
+from collections import deque
+from itertools import pairwise
+
 from db.access import gate
 from db.access.queries import load_queries
 from db.access.scopes import SpaceScope
@@ -47,6 +50,80 @@ async def shortest_paths(scope: SpaceScope, source_id: str, target_id: str, k: i
     return {
         "nodes": nodes,
         "paths": [{"node_ids": list(route), "edges": list(e.values())} for route, e in picked],
+    }
+
+
+def _route(links: dict, start: str, end: str, banned: set, cut: set) -> list[str] | None:
+    """The fewest-steps route avoiding `banned` entities and `cut` pairs, or None."""
+    came = {start: None}
+    queue = deque([start])
+    while queue and end not in came:
+        at = queue.popleft()
+        for nxt in sorted(links.get(at, ())):
+            if nxt in came or nxt in banned or frozenset((at, nxt)) in cut:
+                continue
+            came[nxt] = at
+            queue.append(nxt)
+    if end not in came:
+        return None
+    route = [end]
+    while came[route[-1]] is not None:
+        route.append(came[route[-1]])
+    return route[::-1]
+
+
+def k_routes(links: dict, start: str, end: str, k: int) -> list[list[str]]:
+    """Up to `k` shortest routes never passing an entity twice, shortest first (Yen)."""
+    first = _route(links, start, end, set(), set())
+    found = [first] if first else []
+    waiting: list[list[str]] = []
+    while found and len(found) < k:
+        last = found[-1]
+        for i in range(len(last) - 1):
+            root = last[: i + 1]
+            cut = {frozenset(r[i : i + 2]) for r in found if r[: i + 1] == root}
+            spur = _route(links, root[-1], end, set(root[:-1]), cut)
+            route = root[:-1] + spur if spur else None
+            if route and route not in found and route not in waiting:
+                waiting.append(route)
+        if not waiting:
+            break
+        waiting.sort(key=len)
+        found.append(waiting.pop(0))
+    return found
+
+
+@translates_neo4j_errors
+async def shortest_paths_in_view(
+    scope: SpaceScope, source_id: str, target_id: str, k: int, hidden: set[str], extra: list[dict]
+) -> dict:
+    """shortest_paths over the graph as an analysis shows it: without the relations it hid,
+    with its own, which may reach entities only it has."""
+    rows = await gate.rows(scope, _QUERIES["entity_relations"], {})
+    edges = [
+        e for e in map(_edge, rows) if f"{e['source']}|{e['type']}|{e['target']}" not in hidden
+    ]
+    edges += [{**e, "local": True} for e in extra]
+    links: dict[str, set[str]] = {}
+    between: dict[frozenset, list[dict]] = {}
+    for e in edges:
+        if e["source"] == e["target"]:
+            continue
+        links.setdefault(e["source"], set()).add(e["target"])
+        links.setdefault(e["target"], set()).add(e["source"])
+        between.setdefault(frozenset((e["source"], e["target"])), []).append(e)
+    routes = k_routes(links, source_id, target_id, k)
+    ids = list(dict.fromkeys(i for route in routes for i in route))
+    nodes = (await subgraph(scope, ids))["nodes"] if ids else []
+    return {
+        "nodes": nodes,
+        "paths": [
+            {
+                "node_ids": route,
+                "edges": [e for a, b in pairwise(route) for e in between[frozenset((a, b))]],
+            }
+            for route in routes
+        ],
     }
 
 

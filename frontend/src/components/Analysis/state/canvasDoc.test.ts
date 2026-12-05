@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LoadedNode } from '@/types'
+import type { Link } from './canvasDoc'
 import {
   addition,
   changed,
@@ -21,6 +22,8 @@ import {
   saved,
   settled,
   undone,
+  linkView,
+  revealing,
 } from './canvasDoc'
 
 const node = (id: string, degree = 1): LoadedNode => ({
@@ -248,5 +251,34 @@ describe('review fixes', () => {
     const doc = changed(withA(), override(withA(), 'a', fields), 'Zmieniono')
     const back = undone(doc)
     expect(pending(saved(back, new Map())).place[0].overrides).toEqual({})
+  })
+})
+
+describe('linkView', () => {
+  it('splits the links into hidden graph relations and local ones for a path search', () => {
+    const local = { id: 'local:e', source: 'a', target: 'b', type: 'ZNA' }
+    const links = new Map<string, Link>([
+      ['a|GRA_W|c', 'hidden'],
+      ['local:e', local],
+    ])
+    expect(linkView(links)).toEqual({ hidden: ['a|GRA_W|c'], extra: [local] })
+  })
+})
+
+describe('revealing', () => {
+  const ab = { id: 'g1', source: 'a', target: 'b', type: 'GRA_W' }
+  const cd = { id: 'g2', source: 'c', target: 'd', type: 'GRA_W' }
+
+  it('shows again a hidden relation that brings an entity taken from a proposal', () => {
+    const doc = loadedDoc([{ ...node('a'), x: 0, y: 0 }], [], [edgeKey(ab), edgeKey(cd)])
+    const next = changed(
+      doc,
+      addition([node('b')], [{ x: 1, y: 1 }]),
+      'Dodano',
+      revealing(doc, [ab, cd], ['b'])
+    )
+    expect(shownEdges(next, [ab, cd])).toEqual([ab])
+    expect(pending(next).unhide).toEqual([edgeKey(ab)])
+    expect(shownEdges(undone(next), [ab, cd])).toEqual([])
   })
 })

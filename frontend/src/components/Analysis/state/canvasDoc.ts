@@ -294,6 +294,25 @@ export function retyping(edge: LoadedEdge, type: string): LinkPatch {
   ])
 }
 
+/**
+ * Hidden graph relations of a proposal that bring the entities taken from it: taking an entity
+ * again shows how the proposal found it, whatever was taken off before.
+ */
+export function revealing(
+  doc: CanvasDoc,
+  edges: readonly LoadedEdge[],
+  taken: readonly string[]
+): LinkPatch {
+  const ids = new Set(taken)
+  return new Map(
+    edges
+      .filter((e) => ids.has(e.source) || ids.has(e.target))
+      .map(edgeKey)
+      .filter((key) => doc.links.get(key) === 'hidden')
+      .map((key) => [key, null])
+  )
+}
+
 /** The relations to draw: the graph's not hidden here, and local ones between what is placed. */
 export function shownEdges(doc: CanvasDoc, graph: readonly LoadedEdge[]): LoadedEdge[] {
   const local = [...doc.links.values()]
@@ -301,6 +320,17 @@ export function shownEdges(doc: CanvasDoc, graph: readonly LoadedEdge[]): Loaded
     .filter((l) => doc.entities.has(l.source) && doc.entities.has(l.target))
     .map((l) => ({ ...l, local: true }))
   return [...graph.filter((e) => !doc.links.has(edgeKey(e))), ...local]
+}
+
+/** What a path search needs of the links: graph relations hidden here, and local ones. */
+export function linkView(links: ReadonlyMap<string, Link> = new Map()) {
+  const hidden: string[] = []
+  const extra: LocalEdge[] = []
+  for (const [key, link] of links) {
+    if (link === 'hidden') hidden.push(key)
+    else extra.push(link)
+  }
+  return { hidden, extra }
 }
 
 export function movement(doc: CanvasDoc, moves: readonly PlacedId[]): Patch {

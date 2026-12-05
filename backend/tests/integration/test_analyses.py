@@ -234,6 +234,28 @@ def test_merge_moves_overlay(client, alice, space, entity_ids):
     assert got["hidden_edges"] == [f"{keep}|ZNA|local:1"]
 
 
+def test_merge_drops_relations_between_the_two(client, alice, space, entity_ids):
+    keep, dup = entity_ids
+    analysis = create(
+        client, alice, space, entities=[{"id": i, "x": 0, "y": 0} for i in entity_ids]
+    )
+    between = {"id": "local:e2", "source": keep, "target": dup, "type": "ZNA"}
+    saved(
+        client, alice, space, analysis["id"],
+        edges_add=[between], hide=[f"{dup}|ZNA|{keep}"],
+    )  # fmt: skip
+    r = client.post(
+        f"/spaces/{space}/graph/nodes/merge", json={"keep_id": keep, "merge_id": dup},
+        headers=alice.headers,
+    )  # fmt: skip
+    assert r.status_code == 200, r.text
+
+    got = get(client, alice, space, analysis["id"])
+    assert got["edges"] == []
+    assert got["hidden_edges"] == []
+    assert cypher("MATCH (n:LocalEdge) RETURN count(n) AS n") == [{"n": 0}]
+
+
 def test_deleting_entity_drops_local_edges_to_it(client, alice, space, entity_ids):
     got = with_local(client, alice, space, entity_ids)
     r = client.delete(f"/spaces/{space}/graph/nodes/{entity_ids[0]}", headers=alice.headers)
