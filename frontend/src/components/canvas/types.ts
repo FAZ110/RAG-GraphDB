@@ -12,6 +12,8 @@ export interface CanvasNode extends Point {
   ring?: boolean
   /** A proposal not yet on the canvas: pale, dashed, added with a click. */
   ghost?: boolean
+  /** Made in this analysis only. */
+  local?: boolean
 }
 
 export interface CanvasEdge {
@@ -20,6 +22,8 @@ export interface CanvasEdge {
   target: string
   type: string
   ghost?: boolean
+  /** Made in this analysis only. */
+  local?: boolean
 }
 
 export interface CanvasHighlight {

@@ -2,7 +2,6 @@ import { ArrowLeftRightIcon, XIcon } from 'lucide-react'
 import { Button, ErrorNote, IconButton, Kbd } from '@/components/deck'
 import { EdgeTypeForm } from './EditForms'
 import type { PickKind } from './types'
-import type { MapEdits } from './useMapEdits'
 
 interface Named {
   id: string
@@ -13,18 +12,33 @@ interface Props {
   kind: PickKind
   from: Named
   to: Named | null
-  edits: MapEdits
+  pending: boolean
+  error: string | null
+  /** For a link, the relation's type; a merge needs nothing more. */
+  onConfirm: (type?: string) => void
   onSwap: () => void
-  onDone: (selectId: string) => void
   onCancel: () => void
+  /** Said under the pair, e.g. where a link will be kept. */
+  note?: string
 }
 
-export function MapPickBar({ kind, from, to, edits, onSwap, onDone, onCancel }: Props) {
+/** Pairs two entities, the first picked before, the second clicked: to merge them or link them. */
+export function MapPickBar({
+  kind,
+  from,
+  to,
+  pending,
+  error,
+  onConfirm,
+  onSwap,
+  onCancel,
+  note,
+}: Props) {
   if (!to) {
     return (
       <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
         <span className="text-fg-muted">
-          Kliknij encję na mapie, {kind === 'merge' ? 'z którą scalić' : 'z którą powiązać'}{' '}
+          Kliknij encję, {kind === 'merge' ? 'z którą scalić' : 'z którą powiązać'}{' '}
           <span className="font-semibold text-fg">{from.name}</span>
         </span>
         <Button size="sm" variant="ghost" onClick={onCancel}>
@@ -57,37 +71,25 @@ export function MapPickBar({ kind, from, to, edits, onSwap, onDone, onCancel }: 
             Wzmianki, powiązania i aliasy przejdą do „{to.name}”, a „{from.name}” zostanie jego
             aliasem i zniknie z grafu.
           </p>
-          {edits.merge.error && <ErrorNote>{edits.merge.error.message}</ErrorNote>}
+          {error && <ErrorNote>{error}</ErrorNote>}
           <div className="flex justify-end">
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={edits.merge.isPending}
-              onClick={() =>
-                edits.merge.mutate(
-                  { keepId: to.id, mergeId: from.id },
-                  { onSuccess: () => onDone(to.id) }
-                )
-              }
-            >
-              {edits.merge.isPending ? 'Scalam…' : 'Scal'}
+            <Button size="sm" variant="primary" disabled={pending} onClick={() => onConfirm()}>
+              {pending ? 'Scalam…' : 'Scal'}
             </Button>
           </div>
         </>
       ) : (
-        <EdgeTypeForm
-          initial=""
-          pending={edits.addEdge.isPending}
-          error={edits.addEdge.error?.message ?? null}
-          submitLabel="Powiąż"
-          onSubmit={(type) =>
-            edits.addEdge.mutate(
-              { source: from.id, target: to.id, type },
-              { onSuccess: () => onDone(from.id) }
-            )
-          }
-          onCancel={onCancel}
-        />
+        <>
+          {note && <p className="text-xs text-fg-subtle">{note}</p>}
+          <EdgeTypeForm
+            initial=""
+            pending={pending}
+            error={error}
+            submitLabel="Powiąż"
+            onSubmit={(type) => onConfirm(type)}
+            onCancel={onCancel}
+          />
+        </>
       )}
     </div>
   )

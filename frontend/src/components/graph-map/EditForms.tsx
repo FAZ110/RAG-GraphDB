@@ -136,24 +136,32 @@ export function NodeForm({
 type CreateProps = Omit<NodeFormProps, 'initial' | 'submitLabel' | 'onCancel'> & {
   onShowExisting: (nodeId: string) => void
   onCancel: () => void
+  /** What the button on a similar existing node does; it shows it by default. */
+  existingLabel?: string
 }
 
 export function NodeCreateModal({
   open,
   onOpenChange,
+  title = 'Nowy węzeł',
+  note,
   ...props
 }: Omit<CreateProps, 'onCancel'> & {
   open: boolean
   onOpenChange: (open: boolean) => void
+  title?: string
+  /** Said under the title, e.g. where the node will be kept. */
+  note?: string
 }) {
   return (
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      title="Nowy węzeł"
+      title={title}
       className="inset-x-3 top-[15vh] mx-auto max-w-md p-6"
     >
-      <h2 className="mb-4 text-title text-fg">Nowy węzeł</h2>
+      <h2 className={note ? 'mb-1 text-title text-fg' : 'mb-4 text-title text-fg'}>{title}</h2>
+      {note && <p className="mb-4 text-sm text-fg-subtle">{note}</p>}
       {/* Mounted only while open, so every opening starts with an empty form. */}
       {open && <CreateNode {...props} onCancel={() => onOpenChange(false)} />}
     </Modal>
@@ -161,7 +169,15 @@ export function NodeCreateModal({
 }
 
 /** Before creating, looks for a node it would duplicate and asks first. */
-function CreateNode({ spaceId, pending, error, onSubmit, onShowExisting, onCancel }: CreateProps) {
+function CreateNode({
+  spaceId,
+  pending,
+  error,
+  onSubmit,
+  onShowExisting,
+  onCancel,
+  existingLabel = 'Pokaż',
+}: CreateProps) {
   const [checking, setChecking] = useState(false)
   // The fields that were checked, so "create anyway" saves exactly what the warning was about.
   const [warning, setWarning] = useState<{ fields: NodeFields; existing: SimilarNode[] } | null>(
@@ -208,7 +224,7 @@ function CreateNode({ spaceId, pending, error, onSubmit, onShowExisting, onCance
                   className="h-7 px-2"
                   onClick={() => onShowExisting(n.id)}
                 >
-                  Pokaż
+                  {existingLabel}
                 </Button>
               </li>
             ))}

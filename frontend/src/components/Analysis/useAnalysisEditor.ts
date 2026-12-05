@@ -13,8 +13,15 @@ import type {
 } from '@/components/canvas/types'
 import { downloadGraphml } from '@/lib/graphml'
 import { fetchSubgraph, updateAnalysis } from '@/services/analyses'
-import type { LoadedNode } from '@/types'
-import type { Analysis, PlacedId, SourceArticle, Viewport } from '@/types/analysis'
+import type { LoadedEdge, LoadedNode, NodeFields } from '@/types'
+import type {
+  Analysis,
+  EntityField,
+  PlacedId,
+  Point,
+  SourceArticle,
+  Viewport,
+} from '@/types/analysis'
 import { insights } from './insights'
 import { candidates, visible } from './proposal/proposal'
 import { tidyWay } from './dock/tidyWay'
@@ -22,14 +29,24 @@ import { useProposal } from './proposal/useProposal'
 import {
   addition,
   changed,
+  isLocal,
   lastLabel,
+  linking,
   loadedDoc,
+  LOCAL,
+  localAddition,
   movement,
+  override,
   redone,
   removal,
+  restore,
+  retyping,
   saved,
   settled,
+  shownEdges,
   undone,
+  unlinking,
+  revealing,
 } from './state/canvasDoc'
 import type { Placed } from './state/canvasDoc'
 import { useAutosave } from './state/useAutosave'
@@ -60,7 +77,9 @@ export function useAnalysisEditor(
   fragment?: Fragment
 ) {
   const queryClient = useQueryClient()
-  const [doc, setDoc] = useState(() => loadedDoc(initial?.entities ?? []))
+  const [doc, setDoc] = useState(() =>
+    loadedDoc(initial?.entities ?? [], initial?.edges, initial?.hidden_edges)
+  )
   const [name, setName] = useState(initial?.name ?? '')
   const [selection, setSelection] = useState<string[]>([])
   const [hoverId, setHoverId] = useState<string | null>(null)
@@ -71,6 +90,8 @@ export function useAnalysisEditor(
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
 
   const ids = useMemo(() => [...doc.entities.keys()], [doc.entities])
+  // Only the graph knows the entities it has; local ones are this analysis's own.
+  const graphIds = useMemo(() => ids.filter((id) => !isLocal(id)), [ids])
   // Entities just added, settled into place once the canvas shows them.
   const toSettle = useRef<string[] | null>(null)
   const fitSettled = useRef(false)
@@ -111,10 +132,11 @@ export function useAnalysisEditor(
       })
       .catch((error: Error) => toast.error(error.message))
   }, [fragment, initial, spaceId])
-  const edges = useCanvasEdges(spaceId, ids)
+  const edges = useCanvasEdges(spaceId, graphIds)
   const firstName = doc.entities.values().next().value?.node.name
   const proposal = useProposal(spaceId, () => ({
     onCanvas: doc.entities,
+    links: doc.links,
     viewCenter: canvas.current?.center() ?? { x: 0, y: 0 },
   }))
 
@@ -148,7 +170,13 @@ export function useAnalysisEditor(
 
   // Worked out only for a lens that needs it, and only when what is linked changes, not on a drag.
   const idKey = ids.join('\n')
-  const solidEdges = edges.data?.edges ?? initial?.edges
+  const graphEdges = edges.data?.edges ?? initial?.edges.filter((e) => !e.local)
+  const solidEdges = useMemo(
+    () => graphEdges && shownEdges(doc, graphEdges),
+    // Not on a move: only what is placed and what is linked change the edges.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [graphEdges, doc.links, idKey]
+  )
   const found = useMemo(
     () =>
       lens === 'types' || !solidEdges ? null : insights(idKey ? idKey.split('\n') : [], solidEdges),
@@ -169,11 +197,17 @@ export function useAnalysisEditor(
       if (lens === 'critical') return { ring: critical.has(id) }
       return {}
     }
-    const placed = [...doc.entities.values()].map(({ node, x, y }) => ({
+    const localDegree = new Map<string, number>()
+    for (const e of solidEdges ?? [])
+      if (e.local)
+        for (const id of [e.source, e.target])
+          if (isLocal(id)) localDegree.set(id, (localDegree.get(id) ?? 0) + 1)
+    const placed = [...doc.entities.values()].map(({ node, x, y, local }) => ({
       id: node.id,
       name: node.name,
       label: node.label,
-      degree: fresh.get(node.id) ?? node.degree,
+      degree: local ? (localDegree.get(node.id) ?? 0) : (fresh.get(node.id) ?? node.degree),
+      local,
       x,
       y,
       ...lensed(node.id),
@@ -181,10 +215,10 @@ export function useAnalysisEditor(
     const spots = view?.proposal.spots
     const proposed = ghosts.map((n) => ({ ...n, ...spots!.get(n.id)!, ghost: true }))
     return [...placed, ...proposed]
-  }, [doc.entities, edges.data, ghosts, view, found, lens])
+  }, [doc.entities, edges.data, ghosts, view, found, lens, solidEdges])
 
   const canvasEdges = useMemo<CanvasEdge[]>(() => {
-    const solid = edges.data?.edges ?? initial?.edges ?? []
+    const solid = solidEdges ?? []
     const known = new Set(solid.map((e) => e.id))
     const shown = new Set(ghosts.map((g) => g.id))
     const reaches = (id: string) => doc.entities.has(id) || shown.has(id)
@@ -194,7 +228,7 @@ export function useAnalysisEditor(
       .map((e) => ({ ...e, ghost: true }))
     const unique = new Map([...solid, ...dashed].map((e) => [e.id, e]))
     return [...unique.values()]
-  }, [edges.data, initial, ghosts, view, doc.entities])
+  }, [solidEdges, ghosts, view, doc.entities])
 
   const highlight = useMemo<CanvasHighlight>(() => {
     const routes = view?.proposal.routes
@@ -236,8 +270,12 @@ export function useAnalysisEditor(
 
   // Ghosts were already laid out where they would settle, so taking them moves nothing.
   const add = (added: LoadedNode[], spots: { x: number; y: number }[]) => {
-    setDoc((d) => changed(d, addition(added, spots), `Dodano: ${names(added)}`))
-    proposal.take(added.map((n) => n.id))
+    const ids = added.map((n) => n.id)
+    const edges = view?.proposal.edges ?? []
+    setDoc((d) =>
+      changed(d, addition(added, spots), `Dodano: ${names(added)}`, revealing(d, edges, ids))
+    )
+    proposal.take(ids)
   }
 
   const acceptGhost = (id: string) => {
@@ -290,8 +328,12 @@ export function useAnalysisEditor(
     name: shownName,
     /** Fetched afresh: the canvas may still be waiting for the links of what was just added. */
     exportGraph: () =>
-      void fetchSubgraph(spaceId, ids)
-        .then(({ nodes, edges }) => downloadGraphml(shownName, nodes, edges))
+      void (graphIds.length ? fetchSubgraph(spaceId, graphIds) : Promise.resolve({ edges: [] }))
+        .then(({ edges }) => {
+          // As this analysis shows them: its overrides, its own entities and relations.
+          const nodes = [...doc.entities.values()].map((p) => p.node)
+          downloadGraphml(shownName, nodes, shownEdges(doc, edges))
+        })
         .catch((error: Error) => toast.error(error.message)),
     rename: (next: string) => {
       setName(next)
@@ -347,6 +389,30 @@ export function useAnalysisEditor(
     },
     remove,
     place,
+    /** A new entity of this analysis only, in the middle of the view unless placed. */
+    createLocal: (fields: NodeFields, spot?: Point) => {
+      const at =
+        spot ?? freeSpot(canvas.current?.center() ?? { x: 0, y: 0 }, [...doc.entities.values()])
+      const added = localAddition(fields, at)
+      const [id] = added.keys()
+      setDoc((d) => changed(d, added, `Dodano: ${fields.name}`))
+      setSelection([id])
+    },
+    /** Change an entity's fields in this analysis only. */
+    editEntity: (id: string, fields: NodeFields) =>
+      setDoc((d) => changed(d, override(d, id, fields), `Zmieniono: ${fields.name}`)),
+    restoreField: (id: string, field: EntityField) =>
+      setDoc((d) => changed(d, restore(d, id, field), 'Przywrócono z grafu')),
+    link: (source: string, target: string, type: string) => {
+      const id = LOCAL + crypto.randomUUID()
+      setDoc((d) =>
+        changed(d, new Map(), `Połączono: ${type}`, linking({ id, source, target, type }))
+      )
+    },
+    unlink: (edge: LoadedEdge) =>
+      setDoc((d) => changed(d, new Map(), `Usunięto powiązanie: ${edge.type}`, unlinking(edge))),
+    retype: (edge: LoadedEdge, type: string) =>
+      setDoc((d) => changed(d, new Map(), `Zmieniono typ: ${type}`, retyping(edge, type))),
     proposal,
     acceptGhost,
     acceptAll,

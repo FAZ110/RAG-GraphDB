@@ -208,3 +208,47 @@ def test_search_finds_entity_by_meaning(api, graph):
 def test_fresh_lists_newest_entities(api, graph):
     fresh = api("GET", "/fresh?limit=10")
     assert sorted(n["name"] for n in fresh) == ["Anna", "Ewa", "Inter", "Jan", "Milan"]
+
+
+def test_paths_skip_relations_an_analysis_hid(api, graph):
+    ids = graph["ids"]
+    jan_anna = cypher(
+        "MATCH (a:Entity {id: $jan})-[r]-(b:Entity {id: $anna}) "
+        "RETURN startNode(r).id + '|' + type(r) + '|' + endNode(r).id AS key",
+        jan=ids["Jan"],
+        anna=ids["Anna"],
+    )
+    body = {"source_id": ids["Jan"], "target_id": ids["Anna"], "k": 2}
+    body["hidden"] = [r["key"] for r in jan_anna]
+    routes = [
+        [_name(graph, i) for i in p["node_ids"]] for p in api("POST", "/paths", json=body)["paths"]
+    ]
+    assert routes == [["Jan", "Inter", "Anna"]]
+
+
+def test_paths_go_along_an_analysis_own_relations(api, graph):
+    ids = graph["ids"]
+    extra = {"id": "local:1", "source": ids["Ewa"], "target": ids["Jan"], "type": "ZNA"}
+    body = {"source_id": ids["Ewa"], "target_id": ids["Anna"], "extra": [extra]}
+    [path] = api("POST", "/paths", json=body)["paths"]
+    assert [_name(graph, i) for i in path["node_ids"]] == ["Ewa", "Jan", "Anna"]
+    assert {
+        "id": "local:1",
+        "source": ids["Ewa"],
+        "target": ids["Jan"],
+        "type": "ZNA",
+        "local": True,
+    } in path["edges"]
+
+
+def test_paths_reach_an_entity_made_in_an_analysis(api, graph):
+    ids = graph["ids"]
+    extra = {"id": "local:2", "source": "local:x", "target": ids["Milan"], "type": "ZNA"}
+    body = {"source_id": ids["Jan"], "target_id": "local:x", "extra": [extra]}
+    [path] = api("POST", "/paths", json=body)["paths"]
+    assert [i if i == "local:x" else _name(graph, i) for i in path["node_ids"]] == [
+        "Jan",
+        "Inter",
+        "Milan",
+        "local:x",
+    ]

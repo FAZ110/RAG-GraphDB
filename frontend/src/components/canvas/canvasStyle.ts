@@ -70,6 +70,11 @@ export function canvasStyle(): StylesheetJson {
       },
     },
     { selector: 'node.ring', style: { 'border-color': fg, 'border-width': 3 } },
+    // Made in this analysis only: drawn dashed, so it never passes for the graph's.
+    {
+      selector: 'node.local',
+      style: { 'border-width': 1.5, 'border-style': 'dashed', 'border-color': fg },
+    },
     {
       selector: 'node:selected',
       style: { 'outline-width': 1.5, 'outline-color': fg, 'outline-offset': 1.5 },
@@ -111,6 +116,19 @@ export function canvasStyle(): StylesheetJson {
         'font-size': 8,
         color: faint,
       },
+    },
+    {
+      selector: 'edge.local',
+      style: {
+        'line-style': 'dashed',
+        'line-dash-pattern': [5, 3],
+        'line-color': subtle,
+        'target-arrow-color': subtle,
+      },
+    },
+    {
+      selector: 'edge:selected',
+      style: { label: 'data(name)', 'line-color': fg, 'target-arrow-color': fg, width: 2 },
     },
     // A relation's name shows only where the eye already is: around the hovered node or a route.
     { selector: 'edge.lit', style: { label: 'data(name)', 'line-color': subtle } },

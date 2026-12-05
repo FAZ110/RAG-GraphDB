@@ -22,6 +22,7 @@ from db.graph.explore import (
     entities_by_label,
     relation_groups,
     shortest_paths,
+    shortest_paths_in_view,
     sources_for,
 )
 from db.graph.pattern.run import run_pattern
@@ -184,6 +185,11 @@ async def post_paths(space: SpaceAccess, body: PathQuery):
     """The shortest paths between two entities, through entities only."""
     if body.source_id == body.target_id:
         raise HTTPException(status_code=422, detail="Ścieżka musi łączyć dwa różne węzły")
+    if body.hidden or body.extra:
+        extra = [e.model_dump() for e in body.extra]
+        return await shortest_paths_in_view(
+            space, body.source_id, body.target_id, body.k, set(body.hidden), extra
+        )
     return await shortest_paths(space, body.source_id, body.target_id, body.k)
 
 

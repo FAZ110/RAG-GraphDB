@@ -110,3 +110,12 @@ CREATE INDEX entity_space_label IF NOT EXISTS FOR (e:Entity) ON (e.space_id, e.l
 // scope: system
 // Stalled, failed and retried articles of a space, checked on most article requests.
 CREATE INDEX article_space_status IF NOT EXISTS FOR (a:Article) ON (a.space_id, a.status)
+
+// name: local_entity_space
+// scope: system
+// Entities made in an analysis, found by the space and analysis they belong to.
+CREATE INDEX local_entity_space IF NOT EXISTS FOR (n:LocalEntity) ON (n.space_id)
+
+// name: local_edge_space
+// scope: system
+CREATE INDEX local_edge_space IF NOT EXISTS FOR (e:LocalEdge) ON (e.space_id)

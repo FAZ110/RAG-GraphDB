@@ -4,7 +4,7 @@ import type { ExpansionResponse, LoadedEdge, LoadedNode } from '@/types'
 import type { CommonResult, PathResult, Point, Subgraph } from '@/types/analysis'
 import type { QueryResult } from '@/types/query'
 import { MENTIONED_TOGETHER } from '@/types/query'
-import type { Placed } from '../state/canvasDoc'
+import type { Link, Placed } from '../state/canvasDoc'
 import { relationGroupKey } from './proposal'
 import type { Proposal, ProposalGroup } from './proposal'
 
@@ -12,6 +12,8 @@ export interface Context {
   onCanvas: ReadonlyMap<string, Placed>
   /** Where the view's middle is, for proposals with nothing on the canvas to gather round. */
   viewCenter: Point
+  /** The analysis's own relations and the graph's it hid, which routes must follow. */
+  links?: ReadonlyMap<string, Link>
 }
 
 const fresh = (nodes: readonly LoadedNode[], ctx: Context) =>

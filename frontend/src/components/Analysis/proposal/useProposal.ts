@@ -10,6 +10,7 @@ import {
 import { fetchArticle } from '@/services/api'
 import type { QueryResult } from '@/types/query'
 import type { Point } from '@/types/analysis'
+import { linkView } from '../state/canvasDoc'
 import type { Placed } from '../state/canvasDoc'
 import {
   articleProposal,
@@ -77,7 +78,12 @@ export function useProposal(spaceId: string, context: () => Context) {
       run(
         'ścieżkę',
         async () =>
-          pathProposal(from, to, await fetchPaths(spaceId, from.node.id, to.node.id), context()),
+          pathProposal(
+            from,
+            to,
+            await fetchPaths(spaceId, from.node.id, to.node.id, linkView(context().links)),
+            context()
+          ),
         // One route at a time, the shortest first, so several don't run into one another.
         pathKey(0)
       ),

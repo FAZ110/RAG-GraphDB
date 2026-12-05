@@ -53,6 +53,12 @@ RETURN [n IN nodes(p) | n.id] AS node_ids,
          edge_type: type(r)
        }] AS edges
 
+// name: entity_relations
+// scope: space
+// Every relation between entities, for routes the graph alone does not have.
+MATCH (a:Entity {space_id: $space_id})-[r]->(b:Entity)
+RETURN elementId(r) AS edge_id, a.id AS edge_source, b.id AS edge_target, type(r) AS edge_type
+
 // name: entities_by_label
 // scope: space
 MATCH (n:Entity {space_id: $space_id, label: $label})

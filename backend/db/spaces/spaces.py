@@ -19,6 +19,8 @@ _CLEAR_SPACE_STEPS = (
     "delete_space_suggestions",
     # Analyses only point at entities, so with the graph gone nothing is left of them.
     "delete_space_analyses",
+    "delete_space_local_entities",
+    "delete_space_local_edges",
 )
 
 

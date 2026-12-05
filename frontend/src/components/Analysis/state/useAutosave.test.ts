@@ -3,7 +3,16 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RevisionConflict, createAnalysis, saveCanvas } from '@/services/analyses'
 import type { LoadedNode } from '@/types'
-import { addition, changed, loadedDoc, movement, saved } from './canvasDoc'
+import {
+  addition,
+  changed,
+  linking,
+  loadedDoc,
+  localAddition,
+  movement,
+  saved,
+  unlinking,
+} from './canvasDoc'
 import type { CanvasDoc } from './canvasDoc'
 import { useAutosave } from './useAutosave'
 
@@ -61,7 +70,7 @@ describe('a new analysis', () => {
 
     expect(create).toHaveBeenCalledWith('s1', {
       name: 'Śledztwo',
-      entities: [{ id: 'a', x: 1, y: 2 }],
+      entities: [{ id: 'a', x: 1, y: 2, overrides: {} }],
       article_ids: [],
     })
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'new1' }))
@@ -86,7 +95,7 @@ describe('a saved analysis', () => {
     await flush()
     expect(save).toHaveBeenCalledWith('s1', 'an1', {
       revision: 3,
-      place: [{ id: 'a', x: 1, y: 2 }],
+      place: [{ id: 'a', x: 1, y: 2, overrides: {} }],
       remove: [],
     })
 
@@ -158,5 +167,43 @@ describe('a saved analysis', () => {
     const dirty = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(dirty)
     expect(dirty.defaultPrevented).toBe(true)
+  })
+})
+
+describe('local edits', () => {
+  it('savesLinkOnlyChanges', async () => {
+    save.mockResolvedValue({ revision: 4, updated_at: 'u' })
+    const { rerender } = setup(existing, loadedDoc([]))
+    const doc = changed(
+      loadedDoc([]),
+      new Map(),
+      'hide',
+      unlinking({ id: 'r', source: 'a', target: 'b', type: 'ZNA' })
+    )
+    rerender({ doc })
+    await act(() => vi.advanceTimersByTimeAsync(800))
+    await flush()
+    expect(save).toHaveBeenCalledWith('s1', 'an1', {
+      revision: 3,
+      place: [],
+      remove: [],
+      hide: ['a|ZNA|b'],
+    })
+  })
+
+  it('creates a new analysis with its local entity, leaving relations for the next save', async () => {
+    create.mockResolvedValue({ id: 'new1', revision: 1, updated_at: 'u' } as never)
+    const fields = { name: 'Hipoteza', label: 'OSOBA', description: null, aliases: [] }
+    const added = localAddition(fields, { x: 0, y: 0 })
+    const [id] = added.keys()
+    const edge = { id: 'local:e', source: id, target: 'a', type: 'ZNA' }
+    const doc = changed(withEntity(), added, 'add', linking(edge))
+    const { onSaved } = setup(null, doc)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    await flush()
+
+    expect(create.mock.calls[0][1].entities).toContainEqual({ id, x: 0, y: 0, local: fields })
+    const sent = onSaved.mock.calls[0][0] as Map<string, number>
+    expect([...sent.keys()].toSorted()).toEqual(['a', id].toSorted())
   })
 })

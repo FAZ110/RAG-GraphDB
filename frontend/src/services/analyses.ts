@@ -6,8 +6,9 @@ import type {
   CanvasSaved,
   CommonResult,
   EntityPage,
+  LocalEdge,
   PathResult,
-  PlacedId,
+  PlacedChange,
   RelationGroup,
   SourceArticle,
   Subgraph,
@@ -47,7 +48,7 @@ export const fetchAnalysis = (spaceId: string, id: string) =>
 
 export const createAnalysis = (
   spaceId: string,
-  body: { name: string; entities: PlacedId[]; article_ids: string[] }
+  body: { name: string; entities: PlacedChange[]; article_ids: string[] }
 ) => request<Analysis>(analysesUrl(spaceId), json('POST', body))
 
 export const updateAnalysis = (
@@ -82,10 +83,17 @@ export const fetchCoMentions = (spaceId: string, nodeId: string) =>
 export const fetchCommon = (spaceId: string, ids: string[], label?: string) =>
   request<CommonResult>(`${graphUrl(spaceId)}/common`, json('POST', { ids, label, limit: 200 }))
 
-export const fetchPaths = (spaceId: string, sourceId: string, targetId: string, k = 3) =>
+/** `view` is the graph as an analysis shows it: relations it hid and its own. */
+export const fetchPaths = (
+  spaceId: string,
+  sourceId: string,
+  targetId: string,
+  view: { hidden: string[]; extra: LocalEdge[] } = { hidden: [], extra: [] },
+  k = 3
+) =>
   request<PathResult>(
     `${graphUrl(spaceId)}/paths`,
-    json('POST', { source_id: sourceId, target_id: targetId, k })
+    json('POST', { source_id: sourceId, target_id: targetId, k, ...view })
   )
 
 export const fetchEntitiesOfType = (spaceId: string, label: string, limit = 200) =>

@@ -349,9 +349,22 @@ export function SpaceMap({ space, spaces, focus, ask, onAsked }: Props) {
             kind={pick.kind}
             from={named(pick.from)}
             to={pick.to ? named(pick.to) : null}
-            edits={edits}
+            pending={pick.kind === 'merge' ? edits.merge.isPending : edits.addEdge.isPending}
+            error={
+              (pick.kind === 'merge' ? edits.merge.error : edits.addEdge.error)?.message ?? null
+            }
+            onConfirm={(type) => {
+              const { from, to } = pick
+              if (!to) return
+              if (pick.kind === 'merge')
+                edits.merge.mutate({ keepId: to, mergeId: from }, { onSuccess: () => endPick(to) })
+              else
+                edits.addEdge.mutate(
+                  { source: from, target: to, type: type! },
+                  { onSuccess: () => endPick(from) }
+                )
+            }}
             onSwap={() => pick.to && setPick({ ...pick, from: pick.to, to: pick.from })}
-            onDone={endPick}
             onCancel={() => endPick()}
           />
         ),

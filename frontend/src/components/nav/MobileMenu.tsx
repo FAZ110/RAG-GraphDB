@@ -5,6 +5,7 @@ import { DrawerContent, DrawerTitle } from '@/components/deck'
 import { useOpenGlobalSearch } from '@/components/search/globalSearchContext'
 import type { Space } from '@/types'
 import { AtlasMark } from './AtlasMark'
+import { navTarget } from './lastPlace'
 import { isActive, navItems, pressable } from './navItems'
 import { SpaceTile } from './SpaceTile'
 
@@ -20,7 +21,11 @@ export function MobileMenu({ space, spaces, onClose }: Props) {
   const openSearch = useOpenGlobalSearch()
   const link = (path: string) => {
     const active = isActive(path, pathname)
-    return { to: path, onClick: onClose, 'aria-current': active ? ('page' as const) : undefined }
+    return {
+      to: navTarget(path, pathname),
+      onClick: onClose,
+      'aria-current': active ? ('page' as const) : undefined,
+    }
   }
 
   return (
