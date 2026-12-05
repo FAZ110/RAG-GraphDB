@@ -87,6 +87,7 @@ def _overridden(row: Mapping[str, Any]) -> dict:
     link = dict(row["link"])
     fields = [f for f in link.get("overridden") or [] if f in _OVERRIDABLE]
     values = {f: link.get(f) for f in fields}
+    node["original"] = {f: node["properties"].get(f) for f in fields}
     node["properties"] = {**node["properties"], **values}
     node["name"] = node["properties"].get("name", "")
     node["label"] = node["properties"].get("label") or node["label"]
@@ -133,13 +134,14 @@ async def get_analysis(scope: SpaceScope, analysis_id: str) -> dict | None:
             for e in map(_edge, await db.rows(_QUERIES["analysis_edges"], params))
             if edge_key(e["source"], e["type"], e["target"]) not in hidden
         ]
+        # All of them, also those to an entity off the canvas: placed again, it shows them.
         local_edges = [
             {**e, "local": True}
             for e in map(_edge, await db.rows(_QUERIES["analysis_local_edges"], params))
-            if e["source"] in placed and e["target"] in placed
         ]
+        drawn = [e for e in local_edges if e["source"] in placed and e["target"] in placed]
         for entity in local:
-            entity["degree"] = sum(entity["id"] in (e["source"], e["target"]) for e in local_edges)
+            entity["degree"] = sum(entity["id"] in (e["source"], e["target"]) for e in drawn)
         return {
             **_summary(row),
             "revision": row["revision"],

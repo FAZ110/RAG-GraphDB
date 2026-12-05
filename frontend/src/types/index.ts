@@ -53,6 +53,8 @@ export interface LoadedEdge {
   source: string
   target: string
   type: string
+  /** Made in one analysis; the graph does not have it. */
+  local?: boolean
 }
 
 export interface GraphChunk {

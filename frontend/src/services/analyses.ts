@@ -7,7 +7,7 @@ import type {
   CommonResult,
   EntityPage,
   PathResult,
-  PlacedId,
+  PlacedChange,
   RelationGroup,
   SourceArticle,
   Subgraph,
@@ -47,7 +47,7 @@ export const fetchAnalysis = (spaceId: string, id: string) =>
 
 export const createAnalysis = (
   spaceId: string,
-  body: { name: string; entities: PlacedId[]; article_ids: string[] }
+  body: { name: string; entities: PlacedChange[]; article_ids: string[] }
 ) => request<Analysis>(analysesUrl(spaceId), json('POST', body))
 
 export const updateAnalysis = (

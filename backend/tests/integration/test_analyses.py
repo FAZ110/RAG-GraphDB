@@ -136,6 +136,7 @@ def test_override_stays_in_its_analysis(client, alice, space, entity_ids):
     assert entity["name"] == "Inny"
     assert sorted(entity["overridden"]) == ["description", "name"]
     assert entity["properties"]["description"] is None
+    assert entity["original"] == {"name": "Jan Kowalski", "description": None}
 
     [other] = get(client, alice, space, second["id"])["entities"]
     assert (other["name"], other["overridden"]) == ("Jan Kowalski", [])
@@ -239,3 +240,23 @@ def test_deleting_entity_drops_local_edges_to_it(client, alice, space, entity_id
     assert r.status_code == 204
     assert get(client, alice, space, got["id"])["edges"] == []
     assert cypher("MATCH (n:LocalEdge) RETURN count(n) AS n") == [{"n": 0}]
+
+
+def test_local_edge_kept_when_endpoint_off_canvas(client, alice, space, entity_ids):
+    got = with_local(client, alice, space, entity_ids)
+    got = saved(client, alice, space, got["id"], remove=[entity_ids[0]])
+    assert [e["id"] for e in got["edges"]] == ["local:e1"]
+    [local] = got["entities"]
+    assert local["degree"] == 0
+
+
+def test_rejects_overrides_that_would_break_the_analysis(client, alice, space, entity_ids):
+    analysis = create(client, alice, space, entities=[{"id": entity_ids[0], "x": 0, "y": 0}])
+    rev = analysis["revision"]
+    for field in ("name", "label", "aliases"):
+        place = [{"id": entity_ids[0], "x": 0, "y": 0, "overrides": {field: None}}]
+        r = canvas(client, alice, space, analysis["id"], revision=rev, place=place)
+        assert r.status_code == 422, field
+    bare_local = [{"id": "local:x", "x": 0, "y": 0}]
+    r = canvas(client, alice, space, analysis["id"], revision=rev, place=bare_local)
+    assert r.status_code == 422

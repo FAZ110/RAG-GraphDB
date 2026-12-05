@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   BlendIcon,
   CircleDotDashedIcon,
+  CirclePlusIcon,
+  Link2Icon,
   NewspaperIcon,
   RouteIcon,
   WaypointsIcon,
@@ -17,6 +19,8 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { GraphCanvas } from '@/components/canvas/GraphCanvas'
+import { Modal } from '@/components/deck'
+import { EdgeTypeForm, NodeForm } from '@/components/graph-map/EditForms'
 import type { CanvasHandle, Insets } from '@/components/canvas/types'
 import { ArticlePreview } from '@/components/Spaces/preview/ArticlePreview'
 import { inkFor, inkTint } from '@/design/inks'
@@ -36,6 +40,7 @@ import { PickBar } from './dock/PickBar'
 import { ProposalBar } from './dock/ProposalBar'
 import { ToolButton } from './dock/ToolButton'
 import { EmptyCanvas } from './EmptyCanvas'
+import { EdgePanel } from './panels/EdgePanel'
 import { EntityInspector } from './panels/EntityInspector'
 import { LayersPanel } from './panels/LayersPanel'
 import { SelectionInspector } from './panels/SelectionInspector'
@@ -69,6 +74,10 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
   // The article open in the side sheet, and the entity whose passages it marks and scrolls to.
   const [article, setArticle] = useState<{ id: string; focusId: string | null } | null>(null)
   const [blank, setBlank] = useState(false)
+  // Local edits: the new entity's form, the two entities about to be linked, the picked relation.
+  const [creating, setCreating] = useState(false)
+  const [linkPair, setLinkPair] = useState<[string, string] | null>(null)
+  const [edgeId, setEdgeId] = useState<string | null>(null)
   const { proposal, selected, selectedPlaced } = editor
   const onCanvas = [...editor.doc.entities.keys()]
   // The query keeps its own state; the editor only knows whether it is open.
@@ -132,6 +141,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
     if (tool === 'mentions') void proposal.mentions(placed[0])
     if (tool === 'common') void proposal.common(placed)
     if (tool === 'path') void proposal.path(placed[0], placed[1])
+    if (tool === 'link') setLinkPair([ids[0], ids[1]])
   })
   const tools = {
     expand: () => picks.start('expand', selected),
@@ -139,7 +149,11 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
     common: () => picks.start('common', selected),
     path: () => picks.start('path', selected),
     query: () => queryHost.current?.toggle(selectedPlaced.map((p) => p.node)),
+    create: () => setCreating(true),
+    link: () => picks.start('link', selected),
   }
+  const edge = (edgeId && editor.edges.find((e) => e.id === edgeId && !e.ghost)) || null
+  const nameOf = (id: string) => editor.doc.entities.get(id)?.node.name ?? id
   // The question's known entities that are on the canvas, which its matches gather round.
   // Answers kept to the analysis are on the canvas already, so they are selected there instead.
   const showQuery = ({ result, known, scope }: QueryAnswer) => {
@@ -161,6 +175,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
   const onQueryArticle = useCallback((id: string) => setArticle({ id, focusId: null }), [])
   // While a tool waits for entities, a click on one picks it instead of selecting it alone.
   const onSelect = (ids: string[]) => {
+    if (ids.length) setEdgeId(null)
     if (!picks.picking) return editor.select(ids)
     const current = picks.picking.ids
     const tapped = ids.find((id) => !current.includes(id)) ?? (ids.length === 1 ? ids[0] : null)
@@ -186,6 +201,10 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
         return search.current?.focus()
       case 'query':
         return tools.query()
+      case 'create':
+        return tools.create()
+      case 'link':
+        return tools.link()
       case 'fit':
         return canvas.current?.fit()
       case 'tidy':
@@ -197,8 +216,10 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
       case 'escape':
         if (picks.picking) return picks.cancel()
         if (proposal.view || proposal.looking || proposal.error) return proposal.dismiss()
+        if (edge) return setEdgeId(null)
         return editor.select([])
       case 'remove':
+        if (edge && !selected.length) return editor.unlink(edge)
         return editor.remove(selected)
       case 'undo':
         return editor.undo()
@@ -209,40 +230,59 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
     }
   })
 
-  const inspector = one ? (
-    <EntityInspector
-      key={`one:${one.node.id}`}
-      spaceId={space.id}
-      node={one.node}
-      onExpand={(g) =>
-        editor.expand(one, g && relationGroupKey(g.direction === 'in', g.type, g.label))
-      }
-      onMentions={() => void proposal.mentions(one)}
-      onPath={tools.path}
-      onRemove={() => editor.remove([one.node.id])}
-      onOpenArticle={(id) => setArticle({ id, focusId: one.node.id })}
-    />
-  ) : selectedPlaced.length > 1 ? (
-    <SelectionInspector
-      key="many"
-      nodes={selectedPlaced.map((p) => p.node)}
-      onCommon={tools.common}
-      onTidy={() => void editor.tidy()}
-      onPath={tools.path}
-      onRemove={() => editor.remove(selected)}
-      onDeselect={(id) => editor.select(selected.filter((s) => s !== id))}
-    />
-  ) : editor.doc.entities.size > 0 ? (
-    <SourcesPanel
-      key="sources"
-      spaceId={space.id}
-      entityIds={[...editor.doc.entities.keys()]}
-      labelOf={(id) => editor.doc.entities.get(id)?.node.label}
-      onHover={editor.setLitArticle}
-      onOpen={(id) => setArticle({ id, focusId: null })}
-      onAddEntities={(id) => proposal.fromArticle(id)}
-    />
-  ) : null
+  const inspector =
+    edge && !selected.length ? (
+      <EdgePanel
+        key={`edge:${edge.id}`}
+        edge={edge}
+        sourceName={nameOf(edge.source)}
+        targetName={nameOf(edge.target)}
+        onRetype={(type) => {
+          editor.retype(edge, type)
+          // A graph relation retyped is hidden and a local one stands in its place.
+          if (!edge.local) setEdgeId(null)
+        }}
+        onRemove={() => editor.unlink(edge)}
+        onClose={() => setEdgeId(null)}
+      />
+    ) : one ? (
+      <EntityInspector
+        key={`one:${one.node.id}`}
+        spaceId={space.id}
+        node={one.node}
+        onExpand={(g) =>
+          editor.expand(one, g && relationGroupKey(g.direction === 'in', g.type, g.label))
+        }
+        onMentions={() => void proposal.mentions(one)}
+        onPath={tools.path}
+        onRemove={() => editor.remove([one.node.id])}
+        onOpenArticle={(id) => setArticle({ id, focusId: one.node.id })}
+        local={one.local}
+        overridden={one.overridden}
+        onEdit={(fields) => editor.editEntity(one.node.id, fields)}
+        onRestore={(field) => editor.restoreField(one.node.id, field)}
+      />
+    ) : selectedPlaced.length > 1 ? (
+      <SelectionInspector
+        key="many"
+        nodes={selectedPlaced.map((p) => p.node)}
+        onCommon={tools.common}
+        onTidy={() => void editor.tidy()}
+        onPath={tools.path}
+        onRemove={() => editor.remove(selected)}
+        onDeselect={(id) => editor.select(selected.filter((s) => s !== id))}
+      />
+    ) : editor.doc.entities.size > 0 ? (
+      <SourcesPanel
+        key="sources"
+        spaceId={space.id}
+        entityIds={[...editor.doc.entities.keys()]}
+        labelOf={(id) => editor.doc.entities.get(id)?.node.label}
+        onHover={editor.setLitArticle}
+        onOpen={(id) => setArticle({ id, focusId: null })}
+        onAddEntities={(id) => proposal.fromArticle(id)}
+      />
+    ) : null
 
   // What the dock opens onto: picking for a tool first, then the search while it has focus,
   // then what the last lookup found.
@@ -291,6 +331,7 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
         initialViewport={initial?.viewport}
         onSelect={onSelect}
         onGhostClick={editor.acceptGhost}
+        onEdgeClick={setEdgeId}
         onHover={editor.setHoverId}
         onMove={editor.move}
         onViewport={editor.saveViewport}
@@ -432,6 +473,25 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
               <WaypointsIcon />
             </ToolButton>
             <span className="mx-1 h-6 w-px bg-line" />
+            <ToolButton
+              label="Nowa encja w tej analizie"
+              short="Nowa"
+              hotkey="N"
+              active={creating}
+              onClick={tools.create}
+            >
+              <CirclePlusIcon />
+            </ToolButton>
+            <ToolButton
+              label="Połącz w tej analizie"
+              short="Połącz"
+              hotkey="K"
+              active={picks.picking?.tool === 'link' || linkPair !== null}
+              onClick={tools.link}
+            >
+              <Link2Icon />
+            </ToolButton>
+            <span className="mx-1 h-6 w-px bg-line" />
             <TidyButton
               label={selectedPlaced.length > 1 ? 'Ułóż zaznaczone' : 'Uporządkuj wszystko'}
               short={selectedPlaced.length > 1 ? 'Zaznaczone' : 'Układ'}
@@ -442,6 +502,57 @@ export function AnalysisEditor({ space, initial, fragment, onCreated, onReload }
         </div>
       </div>
 
+      <Modal
+        open={creating}
+        onOpenChange={setCreating}
+        title="Nowa encja"
+        className="inset-x-3 top-[15vh] mx-auto max-w-md p-6"
+      >
+        <h2 className="mb-1 text-title text-fg">Nowa encja</h2>
+        <p className="mb-4 text-sm text-fg-subtle">
+          Tylko w tej analizie; graf przestrzeni zostaje bez zmian.
+        </p>
+        {creating && (
+          <NodeForm
+            initial={{ name: '', label: '', description: null, aliases: [] }}
+            spaceId={space.id}
+            pending={false}
+            error={null}
+            submitLabel="Dodaj"
+            onSubmit={(fields) => {
+              editor.createLocal(fields)
+              setCreating(false)
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        )}
+      </Modal>
+      <Modal
+        open={linkPair !== null}
+        onOpenChange={(open) => !open && setLinkPair(null)}
+        title="Połącz"
+        className="inset-x-3 top-[15vh] mx-auto max-w-md p-6"
+      >
+        {linkPair && (
+          <>
+            <h2 className="mb-1 text-title text-fg">Połącz w tej analizie</h2>
+            <p className="mb-4 text-sm text-fg-subtle">
+              {nameOf(linkPair[0])} → {nameOf(linkPair[1])}
+            </p>
+            <EdgeTypeForm
+              initial=""
+              pending={false}
+              error={null}
+              submitLabel="Połącz"
+              onSubmit={(type) => {
+                editor.link(linkPair[0], linkPair[1], type)
+                setLinkPair(null)
+              }}
+              onCancel={() => setLinkPair(null)}
+            />
+          </>
+        )}
+      </Modal>
       <QueryHost
         ref={queryHost}
         spaceId={space.id}

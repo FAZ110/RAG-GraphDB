@@ -33,6 +33,14 @@ class Overrides(BaseModel):
     description: str | None = None
     aliases: list[Text] | None = None
 
+    @model_validator(mode="after")
+    def _only_description_empties(self):
+        # Overridden to null, these would leave the analysis without a name or type to show.
+        for field in ("name", "label", "aliases"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"'{field}' cannot be overridden to empty")
+        return self
+
 
 class PlacedEntity(BaseModel):
     id: str
@@ -47,6 +55,8 @@ class PlacedEntity(BaseModel):
         is_local = self.id.startswith(LOCAL_PREFIX)
         if self.local is not None and not is_local:
             raise ValueError("Only a local entity has local fields")
+        if self.local is None and is_local:
+            raise ValueError("A local entity is sent with its fields")
         if self.overrides is not None and is_local:
             raise ValueError("A local entity is changed through its fields, not overrides")
         return self
@@ -134,6 +144,8 @@ class CanvasEntity(BaseModel):
     x: float
     y: float
     overridden: list[str] = []
+    # What the graph has for the overridden fields.
+    original: dict[str, Any] = {}
     local: bool = False
 
 

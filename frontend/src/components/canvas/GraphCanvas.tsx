@@ -26,6 +26,8 @@ interface Props {
   initialViewport?: Viewport | null
   onSelect: (ids: string[]) => void
   onGhostClick: (id: string) => void
+  /** A relation clicked; null when the click lands on empty canvas. */
+  onEdgeClick?: (id: string | null) => void
   onHover: (id: string | null) => void
   onMove: (moves: PlacedId[]) => void
   onViewport?: (viewport: Viewport) => void
@@ -67,6 +69,7 @@ export function GraphCanvas({
   initialViewport,
   onSelect,
   onGhostClick,
+  onEdgeClick,
   onHover,
   onMove,
   onViewport,
@@ -84,6 +87,7 @@ export function GraphCanvas({
     if (!sameSet(ids, selected)) onSelect(ids)
   })
   const emitGhost = useEffectEvent((id: string) => onGhostClick(id))
+  const emitEdge = useEffectEvent((id: string | null) => onEdgeClick?.(id))
   const emitHover = useEffectEvent((id: string | null) => onHover(id))
   const emitMove = useEffectEvent((moves: PlacedId[]) => onMove(moves))
   const emitViewport = useEffectEvent((v: Viewport) => onViewport?.(v))
@@ -126,6 +130,10 @@ export function GraphCanvas({
 
     cy.on('select unselect', 'node', schedule)
     cy.on('tap', 'node.ghost', (e) => emitGhost(e.target.id()))
+    cy.on('tap', 'edge:not(.ghost)', (e) => emitEdge(e.target.id()))
+    cy.on('tap', (e) => {
+      if (e.target === cy) emitEdge(null)
+    })
     cy.on('mouseover', 'node', (e) => emitHover(e.target.id()))
     cy.on('mouseout', 'node', () => emitHover(null))
     // A dragged node's edges straighten while it moves and are routed again where it lands.
@@ -171,7 +179,9 @@ export function GraphCanvas({
             group: 'nodes',
             data: nodeData(node),
             position: { x: node.x, y: node.y },
-            classes: node.ghost ? 'ghost' : node.ring ? 'ring' : '',
+            classes: [node.ghost ? 'ghost' : node.ring ? 'ring' : '', node.local ? 'local' : '']
+              .filter(Boolean)
+              .join(' '),
             selectable: !node.ghost,
             grabbable: !node.ghost,
           })
@@ -179,6 +189,7 @@ export function GraphCanvas({
         }
         el.data(nodeData(node))
         el.toggleClass('ring', Boolean(node.ring))
+        el.toggleClass('local', Boolean(node.local))
         if (el.hasClass('ghost') !== Boolean(node.ghost)) {
           el.toggleClass('ghost', node.ghost)
           if (node.ghost) el.unselectify().ungrabify()
@@ -198,10 +209,15 @@ export function GraphCanvas({
           added.push({
             group: 'edges',
             data: { ...edge, name: relationName(edge.type) },
-            classes: edge.ghost ? 'ghost' : '',
+            classes: [edge.ghost ? 'ghost' : '', edge.local ? 'local' : '']
+              .filter(Boolean)
+              .join(' '),
           })
         } else {
+          // A local relation keeps its id when its type changes.
+          el.data({ ...edge, name: relationName(edge.type) })
           el.toggleClass('ghost', Boolean(edge.ghost))
+          el.toggleClass('local', Boolean(edge.local))
         }
       }
     })

@@ -10,6 +10,10 @@ const PROMPTS: Record<Exclude<PickTool, 'path'>, (count: number) => string> = {
   mentions: () => 'kliknij encję, by zobaczyć, z czym piszą o niej artykuły',
   common: (count) =>
     count < 2 ? 'klikaj encje, które porównać' : 'dodaj kolejne albo pokaż, co je łączy',
+  link: (count) =>
+    count < 1
+      ? 'kliknij encję, od której wychodzi powiązanie'
+      : 'kliknij encję, do której prowadzi',
 }
 
 const TITLES: Record<PickTool, string> = {
@@ -17,6 +21,7 @@ const TITLES: Record<PickTool, string> = {
   mentions: 'Wymieniane razem',
   path: 'Najkrótsza ścieżka',
   common: 'Co je łączy',
+  link: 'Połącz w tej analizie',
 }
 
 interface Props {
