@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Navbar } from './components/nav/Navbar';
+import { rememberPlace } from './components/nav/lastPlace';
 import { PageBackdrop } from './components/layout/PageBackdrop';
 import { PageTransition } from './components/layout/PageTransition';
 import { directionBetween } from './components/layout/pageDirection';
@@ -16,6 +17,7 @@ function AnimatedRoutes() {
   if (move.section !== section) {
     setMove({ section, direction: directionBetween(move.section, section) });
   }
+  useEffect(() => rememberPlace(location.pathname, location.search), [location]);
   const opened = useRef(section);
   useLayoutEffect(() => {
     if (opened.current === section) return;

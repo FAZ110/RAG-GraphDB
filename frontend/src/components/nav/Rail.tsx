@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import type { Space } from '@/types'
 import { AtlasMark } from './AtlasMark'
 import { Flyout } from './Flyout'
+import { navTarget } from './lastPlace'
 import { isActive, navItems, pressable } from './navItems'
 import { RailLink } from './RailLink'
 import { SpaceTile } from './SpaceTile'
@@ -68,7 +69,7 @@ export function Rail({ space, spaces }: { space?: Space; spaces: Space[] }) {
           ) : (
             <RailLink
               key={item.path}
-              to={item.path}
+              to={navTarget(item.path, pathname)}
               icon={item.icon}
               label={item.label}
               active={isActive(item.path, pathname)}

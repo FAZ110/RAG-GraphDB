@@ -19,6 +19,7 @@ export function useAuth(): Auth {
 // A full reload, so nothing the previous user loaded stays in memory.
 export function leaveSession() {
   try {
+    sessionStorage.clear()
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith('atlas:')) localStorage.removeItem(key)
     }
