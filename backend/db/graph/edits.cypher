@@ -33,6 +33,13 @@ SET n:$($label),
     n.manual = true
 RETURN n.id AS id, n.label AS label, properties(n) AS props, COUNT { (n)--(:Entity) } AS degree
 
+// name: drop_local_edges
+// scope: space
+// Relations made in analyses to an entity deleted from the graph go with it.
+MATCH (e:LocalEdge {space_id: $space_id})
+WHERE e.source = $node_id OR e.target = $node_id
+DELETE e
+
 // name: delete_entity
 // scope: space
 MATCH (n:Entity {space_id: $space_id, id: $node_id})
@@ -76,6 +83,29 @@ MATCH (keep:Entity {space_id: $space_id, id: $keep_id})
 MERGE (a)-[k:INCLUDES]->(keep)
 ON CREATE SET k.x = i.x, k.y = i.y
 SET a.revision = a.revision + 1
+// What the analysis changed of `dup` it now shows on `keep`, unless it changed `keep` itself.
+WITH i, k
+WHERE size(coalesce(k.overridden, [])) = 0 AND size(coalesce(i.overridden, [])) > 0
+SET k.name = i.name, k.label = i.label, k.description = i.description, k.aliases = i.aliases,
+    k.overridden = i.overridden
+
+// name: merge_local_edges
+// scope: space
+// Relations made in analyses follow `dup` to `keep`, as do the graph relations they hide.
+MATCH (e:LocalEdge {space_id: $space_id})
+WHERE e.source = $dup_id OR e.target = $dup_id
+SET e.source = CASE e.source WHEN $dup_id THEN $keep_id ELSE e.source END,
+    e.target = CASE e.target WHEN $dup_id THEN $keep_id ELSE e.target END
+
+// name: merge_hidden_edges
+// scope: space
+// A hidden relation is "source|type|target"; ids and types never hold a "|".
+MATCH (a:Analysis {space_id: $space_id})
+WHERE any(key IN coalesce(a.hidden_edges, []) WHERE $dup_id IN split(key, '|'))
+SET a.hidden_edges = [key IN a.hidden_edges |
+  CASE split(key, '|')[0] WHEN $dup_id THEN $keep_id ELSE split(key, '|')[0] END + '|' +
+  split(key, '|')[1] + '|' +
+  CASE split(key, '|')[2] WHEN $dup_id THEN $keep_id ELSE split(key, '|')[2] END]
 
 // name: merge_finish
 // scope: space

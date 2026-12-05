@@ -21,6 +21,7 @@ from schemas.analyses import (
     AnalysisUpdate,
     CanvasChanges,
     CanvasSaved,
+    PlacedEntity,
 )
 
 router = APIRouter(
@@ -30,6 +31,17 @@ router = APIRouter(
 )
 # Analyses of every space, for the analyses page.
 all_router = APIRouter(prefix="/analyses", tags=["analyses"])
+
+
+def _placed(entities: list[PlacedEntity]) -> list[dict]:
+    # Overrides keep only the fields sent: one sent as null overrides it to empty.
+    return [
+        {
+            **e.model_dump(exclude={"overrides"}),
+            "overrides": e.overrides and e.overrides.model_dump(exclude_unset=True),
+        }
+        for e in entities
+    ]
 
 
 def _not_found() -> HTTPException:
@@ -54,7 +66,7 @@ async def get_analyses(space: SpaceAccess):
 
 @router.post("", response_model=Analysis, status_code=status.HTTP_201_CREATED)
 async def post_analysis(space: SpaceAccess, body: AnalysisCreate):
-    entities = [e.model_dump() for e in body.entities]
+    entities = _placed(body.entities)
     return await create_analysis(space, body.name, entities, body.article_ids)
 
 
@@ -82,7 +94,7 @@ async def patch_analysis(space: SpaceAccess, analysis_id: str, body: AnalysisUpd
 async def patch_canvas(space: SpaceAccess, analysis_id: str, body: CanvasChanges):
     """Save what changed on the canvas. 409 when another tab saved since `revision`;
     the client then reloads."""
-    changes = body.model_dump(exclude={"revision"})
+    changes = {**body.model_dump(exclude={"revision"}), "place": _placed(body.place)}
     try:
         saved = await change_canvas(space, analysis_id, body.revision, changes)
     except RevisionConflictError as e:

@@ -137,6 +137,7 @@ async def update_entity(scope: SpaceScope, node_id: str, changes: dict) -> dict 
 @translates_neo4j_errors
 async def delete_entity(scope: SpaceScope, node_id: str) -> bool:
     async def work(db: Runner) -> bool:
+        await db.run(_QUERIES["drop_local_edges"], {"node_id": node_id})
         row = await _single(db, "delete_entity", {"node_id": node_id})
         return row["deleted"] > 0
 
@@ -162,7 +163,15 @@ async def merge_entities(scope: SpaceScope, keep_id: str, dup_id: str) -> bool:
         props = {k: v for k, v in dp.items() if k not in _MERGE_SKIP and kp.get(k) is None}
         if "description" in props:
             props["embedding"] = await _embed(keep["label"], kp["name"], props["description"])
-        for name in ("merge_mentions", "merge_outgoing", "merge_incoming", "merge_analyses"):
+        merging = (
+            "merge_mentions",
+            "merge_outgoing",
+            "merge_incoming",
+            "merge_analyses",
+            "merge_local_edges",
+            "merge_hidden_edges",
+        )
+        for name in merging:
             await db.run(_QUERIES[name], params)
         await db.run(
             _QUERIES["merge_finish"],
