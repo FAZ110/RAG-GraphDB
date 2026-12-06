@@ -9,15 +9,17 @@ import { AddArticlesProvider } from './components/Spaces/add/AddArticlesProvider
 import './index.css'
 import App from './App.tsx'
 import { installMotionCss } from './design/motion'
+import { demoOn, installDemo } from './dev/demo/install'
 
 const queryClient = new QueryClient()
 installMotionCss()
+const demo = import.meta.env.DEV && demoOn()
+if (demo) installDemo()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <QueryClientProvider client={queryClient}>
-        {/* Follows the system's reduce motion setting: moves become instant, fades stay. */}
         <MotionConfig reducedMotion="user">
           <AuthGate>
             <AddArticlesProvider>
