@@ -1,5 +1,6 @@
 import { surface } from '@/components/deck'
 import { cn } from '@/lib/utils'
+import { PAGE_FRAME } from './frame'
 
 function Block({ className }: { className: string }) {
   return <div className={cn('bg-line-soft motion-safe:animate-pulse', className)} />
@@ -7,17 +8,14 @@ function Block({ className }: { className: string }) {
 
 export function HomeSkeleton() {
   return (
-    <div className={cn(surface, 'border-t-4 border-t-line-soft')} aria-busy="true">
-      <div className="flex flex-col gap-3 border-b border-line-soft px-4 py-3">
-        <Block className="h-5 w-96 max-w-full" />
-        <Block className="h-6 w-40" />
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex flex-col gap-3 p-4">
-            <Block className="h-3 w-24" />
-            <Block className="h-10 w-36" />
-            <Block className="h-28" />
+    <div className={PAGE_FRAME} aria-busy="true">
+      <div className="h-[clamp(17rem,42dvh,27rem)] shrink-0 bg-surface-inverse" />
+      <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_clamp(17rem,24vw,22rem)]">
+        {[0, 1].map((i) => (
+          <div key={i} className={cn(surface, 'flex flex-col gap-4 p-5')}>
+            <Block className="h-4 w-32" />
+            <Block className="h-10" />
+            <Block className="h-10" />
           </div>
         ))}
       </div>
