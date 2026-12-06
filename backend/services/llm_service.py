@@ -285,7 +285,8 @@ class LLMService:
                 http_client=DefaultHttpxClient(follow_redirects=False),
             )
             self._model = config["model"]
-            self._extra = {}
+            effort = config.get("reasoning_effort")
+            self._extra = {"reasoning_effort": effort} if effort else {}
             self._stream = True
         else:
             self._client = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY, max_retries=0)

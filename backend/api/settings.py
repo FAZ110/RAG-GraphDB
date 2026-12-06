@@ -44,7 +44,13 @@ async def post_custom_provider(body: CustomProviderIn, owner: Owner):
     await _check_url(body.base_url)
     try:
         return await create_custom_provider(
-            owner, body.name, body.base_url, body.model, body.api_key, body.local
+            owner,
+            body.name,
+            body.base_url,
+            body.model,
+            body.api_key,
+            body.local,
+            body.reasoning_effort,
         )
     except SecretsKeyError as e:
         raise _secrets_error(e) from e
@@ -78,6 +84,7 @@ async def put_custom_provider(provider_id: str, body: CustomProviderIn, owner: O
             body.model,
             body.api_key,
             body.local,
+            body.reasoning_effort,
         )
     except SecretsKeyError as e:
         raise _secrets_error(e) from e

@@ -85,6 +85,15 @@ def test_custom_model_sends_no_temperature(monkeypatch):
     assert "temperature" not in fake.calls[0]
 
 
+def test_custom_model_gets_its_reasoning_effort_only_when_set(monkeypatch):
+    svc, fake = custom_service(monkeypatch, reasoning_effort="high")
+    svc.generate_graph_json("T", "[S1] treść")
+    assert fake.calls[0]["reasoning_effort"] == "high"
+    svc, fake = custom_service(monkeypatch)
+    svc.generate_graph_json("T", "[S1] treść")
+    assert "reasoning_effort" not in fake.calls[0]
+
+
 def test_labels_and_content_reach_the_prompt():
     svc, fake = service("{}")
     svc.generate_graph_json("Tytuł", "[S1] treść", labels=["KLUB"])
@@ -110,8 +119,15 @@ class FakeStream(FakeCompletions):
         )
 
 
-def custom_service(monkeypatch, finish_reason: str = "stop") -> tuple[LLMService, FakeStream]:
-    config = {"base_url": "https://llm.example/v1", "model": "m", "api_key": "k"}
+def custom_service(
+    monkeypatch, finish_reason: str = "stop", reasoning_effort: str | None = None
+) -> tuple[LLMService, FakeStream]:
+    config = {
+        "base_url": "https://llm.example/v1",
+        "model": "m",
+        "api_key": "k",
+        "reasoning_effort": reasoning_effort,
+    }
     monkeypatch.setattr("services.llm_service.custom_provider_config", lambda scope, pid: config)
     monkeypatch.setattr("services.llm_service.ensure_public_url", lambda url: None)
     svc = LLMService("custom:p1", scope=SpaceScope(space_id="s1", owner_id="u1"))
