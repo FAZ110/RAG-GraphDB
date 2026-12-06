@@ -1,7 +1,3 @@
-"""Every query of a user's data, picked up on its own: run in Alice's scope with Bob's ids it
-must neither return nor change anything of Bob's, and its plan must use an index. A new query
-needs sample parameters here."""
-
 import importlib
 import json
 import re
@@ -26,6 +22,7 @@ _MODULES = (
     "db.settings",
     "db.spaces.articles",
     "db.spaces.batches",
+    "db.spaces.pulse",
     "db.spaces.spaces",
     "db.spaces.stats",
     "db.users",
@@ -40,7 +37,6 @@ _FULL_SCANS = {
     "DirectedRelationshipTypeScan",
     "UndirectedRelationshipTypeScan",
 }
-# Queries that create a node take its new id from the app, never from the request.
 _FRESH = {
     "create_analysis": {"analysis_id": "new-analysis"},
     "create_custom_provider": {"id": "new-provider"},
@@ -59,7 +55,6 @@ def _user_queries() -> list[Query]:
 
 
 def _sample_params(bob: dict) -> dict:
-    """What an attacker in their own scope would send: Bob's ids wherever an id goes."""
     vec = [0.5] * 8
     return {
         "a_label": "OSOBA", "a_name": "Jan", "b_label": "OSOBA", "b_name": _BOBS_ONLY,
@@ -109,7 +104,6 @@ def _bobs_ids(bob: dict) -> list[str]:
 
 @pytest.fixture
 def bobs_world(client, bob, extract, queued) -> dict:
-    """Bob's space as full as it gets: a graph, an analysis, a duplicate suggestion, a model."""
     h = bob.headers
     space = client.post("/spaces", json={"name": "Bob"}, headers=h).json()["id"]
     extract(space, *ARTICLE_A, url="https://bob.pl/a", user=bob)
@@ -165,7 +159,6 @@ def alices_scopes(client, alice, extract, space) -> tuple[SpaceScope, UserScope]
 
 
 def _bound(query: Query, scopes: tuple[SpaceScope, UserScope], bob: dict) -> dict | str:
-    """The query's parameters as an attacker would send them, or what sample is missing."""
     in_space, as_owner = scopes
     scope = in_space if query.kind == "space" else as_owner
     samples = _sample_params(bob) | _FRESH.get(query.name, {})
@@ -203,8 +196,6 @@ def _operators(plan: dict) -> list[str]:
 
 
 def test_every_query_of_users_data_uses_an_index(bobs_world, alices_scopes):
-    """Reading every node of a label or every relationship grows with all users' data,
-    so one query without an index slows everyone down."""
     scans = []
     for query in _user_queries():
         params = _bound(query, alices_scopes, bobs_world)

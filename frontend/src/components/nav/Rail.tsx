@@ -7,6 +7,7 @@ import { useSpaceListHidden } from '@/components/Spaces/list/spaceListHidden'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { cn } from '@/lib/utils'
 import type { Space } from '@/types'
+import { DevTools } from '@/dev/DevTools'
 import { AtlasMark } from './AtlasMark'
 import { Flyout } from './Flyout'
 import { navTarget } from './lastPlace'
@@ -94,6 +95,7 @@ export function Rail({ space, spaces }: { space?: Space; spaces: Space[] }) {
             active={isActive('/settings', pathname)}
             group="settings"
           />
+          <DevTools />
           <span className="h-px w-8 bg-line" />
           <button type="button" onClick={signOut} aria-label="Wyloguj" className={pressable(false)}>
             <LogOutIcon />

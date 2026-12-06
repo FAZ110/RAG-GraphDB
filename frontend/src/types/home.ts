@@ -3,11 +3,9 @@ export interface HomeTotals {
   articles: number
   entities: number
   analyses: number
-  /** Added (articles, entities) or edited (analyses) in the last 7 days. */
   week_articles: number
   week_entities: number
   week_analyses: number
-  /** Added since the previous visit. */
   new_articles: number
   new_entities: number
 }
@@ -44,7 +42,6 @@ export interface FreshEntity {
 }
 
 export interface ActivityDay {
-  /** `YYYY-MM-DD` */
   day: string
   articles: number
   analyses: number
@@ -52,12 +49,20 @@ export interface ActivityDay {
 }
 
 export interface Home {
-  /** The previous visit, null on the first one. */
   since: string | null
   totals: HomeTotals
   recent_spaces: RecentSpace[]
   recent_articles: RecentArticle[]
   failed: FailedArticles[]
-  /** Only days with something in them, oldest first. */
+  activity: ActivityDay[]
+}
+
+export interface SpacePulse {
+  articles: number
+  entities: number
+  analyses: number
+  new_articles: number
+  new_entities: number
+  edited_analyses: number
   activity: ActivityDay[]
 }

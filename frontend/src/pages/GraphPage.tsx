@@ -9,9 +9,9 @@ export function GraphPage() {
   const { spaceId } = useParams()
   const { search } = useLocation()
   const [params, setParams] = useSearchParams()
-  // An entity to open on, e.g. picked in the global search.
   const focus = params.get('focus')
   const ask = params.has('query')
+  const reviewDuplicates = params.has('duplicates')
   const spaces = useSpaces()
   const space = spaces.data && pickSpace(spaces.data, spaceId ?? null)
 
@@ -39,7 +39,6 @@ export function GraphPage() {
 
   return (
     <>
-      {/* Shown while the address catches up, so the page isn't torn down and rebuilt. */}
       {space.id !== spaceId && <Navigate to={`/graph/${space.id}${search}`} replace />}
       <SpaceMap
         key={space.id}
@@ -47,6 +46,7 @@ export function GraphPage() {
         spaces={spaces.data}
         focus={focus}
         ask={ask && space.id === spaceId}
+        reviewDuplicates={reviewDuplicates}
         onAsked={() =>
           setParams(
             (p) => {

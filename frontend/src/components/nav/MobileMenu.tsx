@@ -8,6 +8,7 @@ import { AtlasMark } from './AtlasMark'
 import { navTarget } from './lastPlace'
 import { isActive, navItems, pressable } from './navItems'
 import { SpaceTile } from './SpaceTile'
+import { DevTools } from '@/dev/DevTools'
 
 interface Props {
   space?: Space
@@ -84,6 +85,7 @@ export function MobileMenu({ space, spaces, onClose }: Props) {
           <SettingsIcon />
           Ustawienia
         </Link>
+        <DevTools row />
         <button type="button" onClick={signOut} className={pressable(false, 'row')}>
           <LogOutIcon />
           <span className="min-w-0 text-left">
