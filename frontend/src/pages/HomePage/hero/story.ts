@@ -7,6 +7,7 @@ const ARRIVED = { one: 'przybyła', few: 'przybyły', many: 'przybyło' }
 const EDITED = { one: 'zmieniła się', few: 'zmieniły się', many: 'zmieniło się' }
 const EDITED_ANALYSES = { one: 'analiza', few: 'analizy', many: 'analiz' }
 const ARRIVED_ARTICLES = { one: 'przybył', few: 'przybyły', many: 'przybyło' }
+const FROM_ARTICLES = { one: 'artykułu', few: 'artykułów', many: 'artykułów' }
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 
@@ -73,7 +74,7 @@ export function changeHeadline(
   const from = `Od ${sinceWord(new Date(since), now)}`
   if (newEntities > 0) {
     const source: Phrase[] =
-      newArticles > 0 ? [{ text: ' z ' }, figure(newArticles, ARTICLE_FORMS)] : []
+      newArticles > 0 ? [{ text: ' z ' }, figure(newArticles, FROM_ARTICLES)] : []
     return said(
       { text: `${from} ${pluralForm(newEntities, ARRIVED)} ` },
       figure(newEntities, ENTITY_FORMS),

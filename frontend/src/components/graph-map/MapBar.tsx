@@ -28,7 +28,6 @@ interface Props {
   onStats: () => void
   onZoom: (factor: number) => void
   onFit: () => void
-  /** Left out while there is nothing to export. */
   onExport?: () => void
 }
 
@@ -54,7 +53,7 @@ export function MapBar(props: Props) {
       </span>
       {truncated && (
         <Tooltip
-          content={`Pokazano ${props.nodes} z ${props.total} ${pluralForm(props.total, ENTITY_FORMS)}. Najsłabiej powiązane pominięto, żeby mapa działała płynnie.`}
+          content={`Pokazano ${props.nodes} z ${props.total} encji. Najsłabiej powiązane pominięto, żeby mapa działała płynnie.`}
           side="bottom"
         >
           <span
