@@ -26,7 +26,6 @@ ORDER BY i
 
 // name: keep_waiting
 // scope: system
-// An article waiting for a free slot of its model is not stalled: its clock is set back.
 MATCH (a:Article {id: $article_id, queue_token: $token})
 WHERE a.status IN ['pending', 'processing']
 SET a.queued_at = datetime(),
@@ -34,8 +33,6 @@ SET a.queued_at = datetime(),
 
 // name: start_article
 // scope: system
-// The token is the task's: a task left in the queue after a pause, cancel or newer upload no
-// longer matches, so it does nothing. `processing` is accepted for a task's own retries.
 MATCH (a:Article {id: $article_id})
 WITH a, a.status IN ['pending', 'processing'] AND a.queue_token = $token AS runnable
 SET a.status = CASE WHEN runnable THEN 'processing' ELSE a.status END,
@@ -57,14 +54,11 @@ RETURN a.id AS id,
 
 // name: finish_article
 // scope: space
-// A newer text may have been uploaded while this one was processing; the article then
-// stays pending for the task that handles the newer text.
 MATCH (a:Article {id: $article_id, space_id: $space_id})
 SET a.processed_hash = $content_hash,
     a.processed_at = datetime(),
     a.nodes_count = $nodes_count,
     a.edges_count = $edges_count,
-    // The settings this graph came from: the space's may change afterwards.
     a.extraction_preset = $preset,
     a.extraction_labels = $labels,
     a.extraction_strict_labels = $strict_labels,
@@ -73,8 +67,6 @@ SET a.processed_hash = $content_hash,
 
 // name: still_running
 // scope: space
-// Taken under the article's write lock, so a pause or cancel lands either before the check
-// (the result is dropped) or after the write.
 MATCH (a:Article {id: $article_id, space_id: $space_id})
 SET a._lock = true
 REMOVE a._lock
@@ -82,7 +74,6 @@ RETURN a.status = 'processing' AND a.queue_token = $token AS running
 
 // name: fail_article
 // scope: system
-// Reported when the task still owns the article, or when the article is gone.
 OPTIONAL MATCH (a:Article {id: $article_id})
 WITH a, a IS NOT NULL AND a.status = 'processing' AND a.queue_token = $token AS mine
 FOREACH (_ IN CASE WHEN mine THEN [1] ELSE [] END | SET a.status = 'error', a.error = $error)
@@ -90,8 +81,6 @@ RETURN a IS NULL OR mine AS report
 
 // name: release_articles_relationships
 // scope: space
-// An article only connects entities it mentions, so its relationships are reached
-// through its MENTIONS instead of scanning the whole space.
 UNWIND $article_ids AS article_id
 MATCH (:Article {id: article_id, space_id: $space_id})-[:MENTIONS]->(:Entity)-[r]-(:Entity)
 WHERE article_id IN coalesce(r.article_ids, [])
@@ -99,7 +88,6 @@ WITH DISTINCT r
 SET r.article_ids = [i IN r.article_ids WHERE NOT i IN $article_ids],
     r.evidence = [s IN coalesce(r.evidence, []) WHERE NOT split(s, ':')[0] IN $article_ids]
 WITH r
-// Hand-made relationships stay once no article backs them.
 WHERE size(r.article_ids) = 0 AND NOT coalesce(r.manual, false)
 DELETE r
 
@@ -109,7 +97,6 @@ UNWIND $article_ids AS article_id
 MATCH (:Article {id: article_id, space_id: $space_id})-[m:MENTIONS]->(e:Entity)
 DELETE m
 WITH DISTINCT e
-// Entities made, edited or linked by hand stay without mentions.
 WHERE NOT (:Article)-[:MENTIONS]->(e)
   AND NOT coalesce(e.manual, false)
   AND NOT EXISTS { (e)-[r]-(:Entity) WHERE r.manual }
@@ -147,14 +134,13 @@ DETACH DELETE a
 
 // name: get_article
 // scope: space
-// Relationships are this article's when it is among the articles backing them.
 MATCH (a:Article {id: $article_id, space_id: $space_id})
 CALL (a) {
   OPTIONAL MATCH (a)-[m:MENTIONS]->(e:Entity)
   WITH e, m
   ORDER BY e.label, e.name
   RETURN collect(CASE WHEN e IS NULL THEN null ELSE {
-           id: e.id, name: e.name, label: e.label,
+           id: e.id, name: e.name, label: e.label, type: e.type, aliases: coalesce(e.aliases, []),
            spans: [s IN coalesce(m.spans, []) | [x IN split(s, ':') | toInteger(x)]]
          } END) AS entities
 }
@@ -227,8 +213,6 @@ SET a.error = CASE a.status
 
 // name: claim_for_retry
 // scope: space
-// Taking the write lock first and checking the status again under it keeps two requests
-// from queueing the same article twice.
 MATCH (a:Article {space_id: $space_id})
 WHERE a.status = $status AND ($article_ids IS NULL OR a.id IN $article_ids)
 SET a._lock = true
