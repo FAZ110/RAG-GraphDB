@@ -6,57 +6,16 @@ import type { Ink } from '@/design/inks'
 import { cn } from '@/lib/utils'
 import type { ArticleRelationship, MentionedEntity } from '@/types'
 import { typeName } from '../spaceText'
-
-interface Pointing {
-  inText: ReadonlySet<string>
-  highlighted: ReadonlySet<string>
-  onHover: (names: string[], relationshipId?: string) => void
-  onSelect: (name: string) => void
-  onSelectRelationship: (source: string, target: string) => void
-}
-
-const NOT_IN_TEXT = 'Tekst nie wymienia tej nazwy wprost'
+import { EntityChip, FragmentCount } from './OutlineChip'
+import { DIM, NOT_IN_TEXT, isFollowed } from './outlinePointing'
+import type { Pointing } from './outlinePointing'
 
 const keyOf = (label: string, name: string) => `${label}:${name}`
 
-// Entities come ordered by type, then name.
 function byType(entities: MentionedEntity[]): [string, string[]][] {
   const groups = new Map<string, string[]>()
   for (const { label, name } of entities) groups.set(label, [...(groups.get(label) ?? []), name])
   return [...groups]
-}
-
-function EntityChip({
-  name,
-  label,
-  own,
-  inText,
-  highlighted,
-  onHover,
-  onSelect,
-}: { name: string; label: string; own: boolean } & Pointing) {
-  const ink = inkFor(label)
-  const lit = highlighted.has(name)
-  const found = inText.has(name)
-  return (
-    <button
-      type="button"
-      // Clicking a name in the text scrolls to the entity's own entry, not to its branches.
-      data-entity={own ? name : undefined}
-      onMouseEnter={() => onHover([name])}
-      onClick={() => found && onSelect(name)}
-      title={found ? name : `${name}. ${NOT_IN_TEXT}`}
-      className={cn(
-        'inline-flex max-w-full min-w-0 items-center gap-2 border bg-surface px-2 py-0.5 text-left text-sm transition-colors',
-        found ? 'text-fg-soft' : 'cursor-default text-fg-faint',
-        focusRing
-      )}
-      style={{ borderColor: lit ? ink.color : 'var(--line-soft)' }}
-    >
-      <Swatch color={ink.color} />
-      <span className="truncate">{name}</span>
-    </button>
-  )
 }
 
 const branch =
@@ -68,45 +27,64 @@ function EntityBranches({
   links,
   ...pointing
 }: { name: string; ink: Ink; links: ArticleRelationship[] } & Pointing) {
-  const { inText, highlighted, onHover, onSelect, onSelectRelationship } = pointing
-  const found = inText.has(name)
+  const { fragments, lit, followed, related, onHover, onSelect } = pointing
+  const count = fragments.get(name) ?? 0
+  const found = count > 0
+  const chosen = isFollowed(followed, name)
   return (
     <div>
       <button
         type="button"
         data-entity={name}
-        onMouseEnter={() => onHover([name])}
-        onClick={() => found && onSelect(name)}
+        onMouseEnter={() => onHover({ entity: name })}
+        onClick={() => found && onSelect({ entity: name })}
         title={found ? undefined : NOT_IN_TEXT}
         className={cn(
-          '-mx-1 px-1 text-left text-sm font-semibold transition-colors',
+          '-mx-1 inline-flex items-baseline gap-2 px-1 text-left text-sm font-semibold transition-[color,background-color,opacity]',
           found ? 'text-fg' : 'cursor-default text-fg-muted',
+          related && !related.names.has(name) && DIM,
           focusRing
         )}
-        style={{ backgroundColor: highlighted.has(name) ? inkTint(ink, 16) : undefined }}
+        style={{
+          backgroundColor: chosen ? inkTint(ink, 28) : lit.has(name) ? inkTint(ink, 16) : undefined,
+        }}
       >
         {name}
+        <FragmentCount count={count} />
       </button>
       <ul className="ml-1" style={{ '--branch': inkTint(ink, 45) } as CSSProperties}>
         {links.map((r) => {
-          const lit = highlighted.has(r.source) && highlighted.has(r.target)
+          const chosen =
+            followed !== null && 'relationship' in followed && followed.relationship === r.id
+          const both = lit.has(r.source) && lit.has(r.target)
           const relation = r.type.toLowerCase().replace(/_/g, ' ')
           return (
             <li
               key={`${r.type}|${r.target_label}|${r.target}`}
-              onMouseEnter={() => onHover([r.source, r.target], r.id)}
-              className={branch}
+              onMouseEnter={() => onHover({ relationship: r.id })}
+              className={cn(
+                branch,
+                'transition-opacity',
+                related && !related.relationships.has(r.id) && DIM
+              )}
             >
               <span className="flex min-w-0 items-center gap-2 text-sm">
                 <button
                   type="button"
                   title={relation}
-                  onClick={() => onSelectRelationship(r.source, r.target)}
+                  onClick={() => onSelect({ relationship: r.id })}
                   className={cn(
-                    'max-w-[55%] min-w-0 flex-none truncate px-1 text-left text-fg-muted transition-colors hover:text-fg',
+                    'max-w-[55%] min-w-0 flex-none truncate px-1 text-left transition-colors hover:text-fg',
+                    chosen ? 'font-medium text-fg' : 'text-fg-muted',
                     focusRing
                   )}
-                  style={{ backgroundColor: lit ? inkTint(ink, 16) : undefined }}
+                  style={{
+                    backgroundColor: chosen
+                      ? inkTint(ink, 28)
+                      : both
+                        ? inkTint(ink, 16)
+                        : undefined,
+                  }}
                 >
                   {relation}
                 </button>
@@ -143,7 +121,11 @@ export function ArticleGraphOutline({
         const leaves = names.filter((name) => !outgoing.has(keyOf(label, name)))
         return (
           <section key={label}>
-            <h3 className="flex items-center gap-2 text-xs font-semibold text-fg-muted">
+            <h3
+              onMouseEnter={() => pointing.onHover({ label })}
+              title="Najedź, by zobaczyć w tekście wszystkie encje tego typu"
+              className="flex w-fit cursor-default items-center gap-2 text-xs font-semibold text-fg-muted transition-colors hover:text-fg"
+            >
               <Swatch color={ink.color} />
               {typeName(label)}
               <span className="font-normal text-fg-faint tabular-nums">{names.length}</span>

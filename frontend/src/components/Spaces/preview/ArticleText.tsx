@@ -1,56 +1,39 @@
-import type { ReactNode } from 'react'
+import { useRef } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { inkFor, inkTint } from '@/design/inks'
-import type { Span } from '@/types'
+import { cn } from '@/lib/utils'
 import { typeName } from '../spaceText'
-import { matchedEntity } from './entityMatch'
-import type { EntityMatcher } from './entityMatch'
+import { useMarginBar } from './useMarginBar'
+import type { Tint } from './useReading'
+
+export interface EntityMark {
+  start: number
+  end: number
+  name: string
+  label: string
+}
 
 interface Props {
   content: string
-  /** null leaves the text plain. */
-  matcher: EntityMatcher | null
-  highlighted: ReadonlySet<string>
-  onHover: (name: string | null) => void
-  evidence: Span[]
+  marks: EntityMark[] | null
+  lit: ReadonlySet<string>
+  tints: Tint[]
+  onPick: (name: string, position: number) => void
 }
 
-function markEntities(
-  text: string,
-  base: number,
-  matcher: EntityMatcher,
-  highlighted: ReadonlySet<string>,
-  onHover: (name: string | null) => void
-): ReactNode[] {
-  const parts: ReactNode[] = []
-  let last = 0
-  for (const match of text.matchAll(matcher.pattern)) {
-    const entity = matchedEntity(matcher, match)
-    const at = match.index
-    if (at > last) parts.push(text.slice(last, at))
-    const ink = inkFor(entity.label)
-    const lit = highlighted.has(entity.name)
-    const tint = lit ? 28 : highlighted.size > 0 ? 0 : 8
-    parts.push(
-      <mark
-        key={base + at}
-        data-entity={entity.name}
-        title={`${entity.name} (${typeName(entity.label)})`}
-        onMouseEnter={() => onHover(entity.name)}
-        onMouseLeave={() => onHover(null)}
-        className="bg-transparent text-inherit underline underline-offset-4 transition-colors"
-        style={{
-          textDecorationColor: ink.color,
-          textDecorationThickness: lit ? 3 : 2,
-          backgroundColor: tint ? inkTint(ink, tint) : 'transparent',
-        }}
-      >
-        {match[0]}
-      </mark>
-    )
-    last = at + match[0].length
+const INFERRED_TITLE =
+  'Nazwa nie występuje w tym zdaniu. Model powiązał je z encją na podstawie kontekstu.'
+const TEXT = { followed: 'var(--fg-subtle)', current: 'var(--fg)' }
+
+function tintStyle({ ink, level, inferred }: Tint): CSSProperties {
+  if (level === 'preview') {
+    return { backgroundColor: inkTint(ink, inferred ? 8 : 14), color: 'var(--fg)' }
   }
-  parts.push(text.slice(last))
-  return parts
+  return {
+    backgroundColor: 'transparent',
+    color: TEXT[level],
+    borderBottom: inferred && level === 'current' ? `1.5px dashed ${ink.color}` : undefined,
+  }
 }
 
 function paragraphs(content: string): { text: string; start: number }[] {
@@ -66,42 +49,97 @@ function paragraphs(content: string): { text: string; start: number }[] {
   return out
 }
 
-export function ArticleText({ content, matcher, highlighted, onHover, evidence }: Props) {
-  const plain = (text: string, base: number) =>
-    matcher ? markEntities(text, base, matcher, highlighted, onHover) : [text]
+export function ArticleText({ content, marks, lit, tints, onPick }: Props) {
+  const following = tints.some((t) => t.level !== 'preview')
+  const current = tints.find((t) => t.level === 'current')
+  const textRef = useRef<HTMLDivElement>(null)
+  const barRef = useRef<HTMLSpanElement>(null)
+  useMarginBar(textRef, barRef, tints)
 
-  const render = (text: string, start: number) => {
+  const named = (from: number, to: number): ReactNode[] => {
     const parts: ReactNode[] = []
-    let last = 0
-    for (const [s, e] of evidence) {
-      const a = Math.max(s - start, last)
-      const b = Math.min(e - start, text.length)
-      if (a >= b) continue
-      parts.push(...plain(text.slice(last, a), last))
+    let last = from
+    for (const m of marks ?? []) {
+      if (m.end <= from || m.start >= to) continue
+      const a = Math.max(m.start, from)
+      const b = Math.min(m.end, to)
+      if (a > last) parts.push(content.slice(last, a))
+      const ink = inkFor(m.label)
+      const on = lit.has(m.name)
       parts.push(
         <mark
-          key={`evidence-${a}`}
-          data-evidence
-          className="rounded-sm bg-amber-100 text-inherit box-decoration-clone transition-colors"
+          key={`entity-${a}`}
+          data-entity={m.name}
+          title={`${m.name} (${typeName(m.label)})`}
+          onClick={() => onPick(m.name, m.start)}
+          className="cursor-pointer bg-transparent text-inherit underline decoration-transparent decoration-2 underline-offset-4 transition-colors hover:decoration-(--ink)"
+          style={
+            {
+              '--ink': ink.color,
+              ...(on && {
+                color: ink.color,
+                backgroundColor: inkTint(ink, 16),
+                boxShadow: `0 0 0 2px ${inkTint(ink, 16)}`,
+              }),
+            } as CSSProperties
+          }
         >
-          {plain(text.slice(a, b), a)}
+          {content.slice(a, b)}
         </mark>
       )
       last = b
     }
-    parts.push(...plain(text.slice(last), last))
+    if (to > last) parts.push(content.slice(last, to))
+    return parts
+  }
+
+  const render = (from: number, to: number): ReactNode[] => {
+    const parts: ReactNode[] = []
+    let last = from
+    for (const tint of tints) {
+      const a = Math.max(tint.span[0], last)
+      const b = Math.min(tint.span[1], to)
+      if (a >= b) continue
+      parts.push(...named(last, a))
+      parts.push(
+        <mark
+          key={`sentence-${a}`}
+          data-fragment={tint.fragment ?? undefined}
+          data-current={tint.level === 'current' || undefined}
+          title={tint.inferred ? INFERRED_TITLE : undefined}
+          className="box-decoration-clone text-inherit transition-[background-color,color] duration-200"
+          style={tintStyle(tint)}
+        >
+          {named(a, b)}
+        </mark>
+      )
+      last = b
+    }
+    parts.push(...named(last, to))
     return parts
   }
 
   return (
-    // Justified like print; hyphenation (Polish rules, hence `lang`) keeps the gaps even.
     <div
+      ref={textRef}
       lang="pl"
-      className="max-w-[65ch] space-y-5 text-justify font-serif text-[1.0625rem] leading-[1.75] hyphens-auto text-fg-soft"
+      className={cn(
+        'relative max-w-[65ch] space-y-5 text-justify font-serif text-[1.0625rem] leading-[1.75] hyphens-auto transition-colors duration-200',
+        following ? 'text-fg-faint' : 'text-fg-soft'
+      )}
     >
+      <span
+        ref={barRef}
+        aria-hidden
+        className="pointer-events-none absolute -left-4 w-[3px] opacity-0 transition-[top,height,opacity] duration-200"
+        style={{ backgroundColor: current?.ink.color }}
+      />
       {paragraphs(content).map(({ text, start }, i) => (
-        <p key={i} className={i === 0 ? 'text-lg leading-[1.7] text-fg' : undefined}>
-          {render(text, start)}
+        <p
+          key={i}
+          className={cn(i === 0 && 'text-lg leading-[1.7]', i === 0 && !following && 'text-fg')}
+        >
+          {render(start, start + text.length)}
         </p>
       ))}
     </div>

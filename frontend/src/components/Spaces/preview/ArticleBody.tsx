@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ErrorNote } from '@/components/deck'
 import { leave, move, reveal } from '@/design/motion'
 import { cn } from '@/lib/utils'
-import type { ArticleDetail, Span } from '@/types'
+import type { ArticleDetail } from '@/types'
 import { ArticleExtraction } from './ArticleExtraction'
 import { ArticleGraphOutline } from './ArticleGraphOutline'
 import { ArticleGraphToggle } from './ArticleGraphToggle'
 import { ArticleHeader } from './ArticleHeader'
 import { ArticleText } from './ArticleText'
+import type { EntityMark } from './ArticleText'
 import { ARTICLE_COLUMN, useOutlineWidth } from './articleLayout'
-import { entityMatcher, namesInText } from './entityMatch'
+import { FragmentNav } from './FragmentNav'
+import { useReading } from './useReading'
 
 interface Props {
   spaceId: string
@@ -21,27 +23,6 @@ interface Props {
   onRevealedChange: (revealed: boolean) => void
 }
 
-const NONE: ReadonlySet<string> = new Set()
-
-const markSelector = (name: string) => `mark[data-entity="${CSS.escape(name)}"]`
-
-function evidenceFor(
-  article: ArticleDetail,
-  hovered: ReadonlySet<string>,
-  hoveredRelationship: string | null,
-  focusId: string | null
-): Span[] {
-  const relationshipId = hoveredRelationship ?? (hovered.size === 0 ? focusId : null)
-  let spans = article.relationships.find((r) => r.id === relationshipId)?.spans ?? []
-  if (spans.length === 0) {
-    spans = article.entities
-      .filter((e) => (hovered.size > 0 ? hovered.has(e.name) : e.id === focusId))
-      .flatMap((e) => e.spans)
-  }
-  const unique = new Map(spans.map((s) => [s.join(':'), s]))
-  return [...unique.values()].sort((x, y) => x[0] - y[0])
-}
-
 export function ArticleBody({
   spaceId,
   article,
@@ -50,98 +31,74 @@ export function ArticleBody({
   revealed,
   onRevealedChange,
 }: Props) {
-  const [hovered, setHovered] = useState<ReadonlySet<string>>(NONE)
-  const [hoveredRelationship, setHoveredRelationship] = useState<string | null>(null)
   const outlineWidth = useOutlineWidth()
   const textRef = useRef<HTMLElement>(null)
   const outlineRef = useRef<HTMLDivElement>(null)
+  const reading = useReading(article, focusId, textRef)
 
-  const matcher = useMemo(() => entityMatcher(article.entities), [article.entities])
-  const inText = useMemo(() => {
-    const names = namesInText(article.content, matcher)
-    for (const e of article.entities) if (e.spans.length > 0) names.add(e.name)
-    return names
-  }, [article.content, article.entities, matcher])
-
-  const evidence = useMemo(
-    () => evidenceFor(article, hovered, hoveredRelationship, focusId),
-    [article, hovered, hoveredRelationship, focusId]
+  const marks = useMemo(
+    () =>
+      article.entities
+        .flatMap((e): EntityMark[] =>
+          e.marks.map(([start, end]) => ({ start, end, name: e.name, label: e.label }))
+        )
+        .sort((x, y) => x.start - y.start),
+    [article.entities]
   )
-
-  const scrollTo = (mark: Element | null | undefined) =>
-    mark?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  const firstEvidence = () => textRef.current?.querySelector('mark[data-evidence]')
-
-  useEffect(() => {
-    if (focusId) firstEvidence()?.scrollIntoView({ block: 'center' })
-  }, [article.id, focusId])
-
-  // A relationship is shown at its backing sentence; for articles extracted before sentences
-  // were recorded, where the text names both its ends, failing that, where it names the source.
-  const showRelationship = (source: string, target: string) => {
-    const backed = firstEvidence()
-    if (backed) return scrollTo(backed)
-    const paragraphs = [...(textRef.current?.querySelectorAll('p') ?? [])]
-    const both = paragraphs.find(
-      (p) => p.querySelector(markSelector(source)) && p.querySelector(markSelector(target))
-    )
-    scrollTo(
-      both?.querySelector(markSelector(source)) ??
-        textRef.current?.querySelector(markSelector(source)) ??
-        textRef.current?.querySelector(markSelector(target))
-    )
-  }
+  const fragments = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const e of article.entities) counts.set(e.name, (counts.get(e.name) ?? 0) + e.spans.length)
+    return counts
+  }, [article.entities])
 
   const extraction = <ArticleExtraction spaceId={spaceId} article={article} />
 
   const outline = (
-    <div
-      ref={outlineRef}
-      onMouseLeave={() => {
-        setHovered(NONE)
-        setHoveredRelationship(null)
-      }}
-      className="space-y-6"
-    >
+    <div ref={outlineRef} onMouseLeave={() => reading.point(null)} className="space-y-6">
       {article.extraction_labels && (
-        <div className="border-b border-line-soft pb-6">{extraction}</div>
+        <div className="border-b border-line-soft pb-4">{extraction}</div>
       )}
       <ArticleGraphOutline
         entities={article.entities}
         relationships={article.relationships}
-        inText={inText}
-        highlighted={hovered}
-        onHover={(names, relationshipId) => {
-          setHovered(new Set(names))
-          setHoveredRelationship(relationshipId ?? null)
-        }}
-        onSelect={(name) =>
-          scrollTo(firstEvidence() ?? textRef.current?.querySelector(markSelector(name)))
-        }
-        onSelectRelationship={showRelationship}
+        fragments={fragments}
+        lit={reading.lit}
+        followed={reading.pinned}
+        related={reading.related}
+        onHover={(target) => reading.point(target)}
+        onSelect={reading.follow}
       />
     </div>
   )
 
   const text = (
-    <article ref={textRef} className="px-8 py-8">
-      <ArticleText
-        content={article.content}
-        matcher={revealed ? matcher : null}
-        highlighted={hovered}
-        evidence={evidence}
-        onHover={(name) => {
-          setHovered(name ? new Set([name]) : NONE)
-          setHoveredRelationship(null)
-          // Beside the text the outline can follow; above it, scrolling would lose the text.
-          if (name && wide) {
-            outlineRef.current
-              ?.querySelector(`[data-entity="${CSS.escape(name)}"]`)
-              ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-          }
-        }}
-      />
-    </article>
+    <>
+      <article ref={textRef} className="px-8 py-8">
+        <ArticleText
+          content={article.content}
+          marks={revealed ? marks : null}
+          lit={reading.lit}
+          tints={reading.tints}
+          onPick={(name, position) => {
+            reading.followFrom(name, position)
+            if (wide) {
+              outlineRef.current
+                ?.querySelector(`[data-entity="${CSS.escape(name)}"]`)
+                ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+            }
+          }}
+        />
+      </article>
+      {reading.followed && (
+        <FragmentNav
+          key={JSON.stringify(reading.pinned)}
+          citation={reading.followed}
+          at={reading.at}
+          onGo={reading.go}
+          onClose={reading.stop}
+        />
+      )}
+    </>
   )
 
   const toggle = (
@@ -153,9 +110,10 @@ export function ArticleBody({
         onOpenChange={onRevealedChange}
         side={wide ? 'left' : 'below'}
       />
-      {/* With no entities there is no outline to open, and the settings may be why. */}
       {article.entities.length === 0 && article.extraction_labels && (
-        <div className="border-b border-line-soft bg-surface-sunken px-8 pb-5">{extraction}</div>
+        <div className="border-b border-line-soft bg-surface-sunken px-8 pb-5">
+          <ArticleExtraction spaceId={spaceId} article={article} defaultOpen />
+        </div>
       )}
     </>
   )
@@ -169,7 +127,6 @@ export function ArticleBody({
       <>
         <ArticleHeader article={article} />
         {toggle}
-        {/* shrink-0: the drawer is a fixed-height flex column that would squash it to nothing. */}
         <AnimatePresence initial={false}>
           {revealed && (
             <motion.div
