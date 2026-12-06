@@ -61,7 +61,6 @@ import { useMapEdits } from './useMapEdits'
 
 const NONE: ReadonlySet<string> = new Set()
 const REVEAL_NEIGHBOURS = 50
-// shortcut: a bigger fragment is cut to this many, raise it once the analysis canvas copes with more.
 const MAX_FRAGMENT = 300
 
 const without = (set: ReadonlySet<string>, item: string | undefined) => {
@@ -77,9 +76,10 @@ interface Props {
   focus: string | null
   ask: boolean
   onAsked: () => void
+  reviewDuplicates?: boolean
 }
 
-export function SpaceMap({ space, spaces, focus, ask, onAsked }: Props) {
+export function SpaceMap({ space, spaces, focus, ask, onAsked, reviewDuplicates }: Props) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const overview = useGraphOverview(space.id)
@@ -113,7 +113,7 @@ export function SpaceMap({ space, spaces, focus, ask, onAsked }: Props) {
   const queryHost = useRef<QueryHostHandle>(null)
   const [queryOpen, setQueryOpen] = useState(false)
   const edits = useMapEdits(space.id)
-  const duplicates = useDuplicates(space.id)
+  const duplicates = useDuplicates(space.id, reviewDuplicates)
 
   const kindOf = useMemo(() => new Map(data?.nodes.map((n) => [n.id, n.label])), [data])
   const relations = useMemo(() => {
@@ -158,7 +158,6 @@ export function SpaceMap({ space, spaces, focus, ask, onAsked }: Props) {
     setHighlighted(NONE)
     focusSoon(id)
   }
-  // An entity the overview left out is brought in with its neighbours before it is shown.
   const pullIn = (id: string) =>
     fetchNeighbours(space.id, id, REVEAL_NEIGHBOURS)
       .then((chunk) => {
