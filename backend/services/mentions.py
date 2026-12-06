@@ -99,6 +99,22 @@ def _unambiguous(entities: list[dict]) -> list[list[str]]:
     ]
 
 
+_PLACE_PREPOSITIONS = r"(?:w|we|na|nad|pod|przy|z|ze|do|kolo|obok)\s+"
+
+
+def _places_within(
+    folded: str, hits: list[tuple[int, int, int]], named: list, alternatives: str
+) -> list[tuple[int, int, int]]:
+    pattern = re.compile(rf"(?<![^\W_]){_PLACE_PREPOSITIONS}(?:{alternatives})", re.IGNORECASE)
+    found = []
+    for start, end, outer in hits:
+        for m in pattern.finditer(folded, start, end):
+            inner = named[m.lastindex - 1][1]
+            if inner != outer:
+                found.append((m.start(m.lastindex), m.end(), inner))
+    return found
+
+
 def find_names(content: str, groups: Sequence[Sequence[str]]) -> list[tuple[int, int, int]]:
     named = sorted(
         ((name, g) for g, names in enumerate(groups) for name in names if name.strip()),
@@ -106,11 +122,11 @@ def find_names(content: str, groups: Sequence[Sequence[str]]) -> list[tuple[int,
     )
     if not named:
         return []
+    folded = fold(content)
     alternatives = "|".join(f"({_name(name)})" for name, _ in named)
     pattern = re.compile(rf"(?<![^\W_])(?:{alternatives})", re.IGNORECASE)
-    return [
-        (m.start(), m.end(), named[m.lastindex - 1][1]) for m in pattern.finditer(fold(content))
-    ]
+    hits = [(m.start(), m.end(), named[m.lastindex - 1][1]) for m in pattern.finditer(folded)]
+    return sorted(hits + _places_within(folded, hits, named, alternatives))
 
 
 def _named(text: Sentences, content: str, groups: Sequence[Sequence[str]]):

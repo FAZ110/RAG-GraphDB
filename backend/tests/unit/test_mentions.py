@@ -112,3 +112,27 @@ def test_shared_surname_is_left_to_initials():
     tomasz, pawel = with_mentions(text, brothers)[0]
     assert [text[a:b] for a, b in tomasz["marks"]] == ["T. Nowicki"]
     assert [text[a:b] for a, b in pawel["marks"]] == ["P. Nowicki"]
+
+
+def test_place_after_a_preposition_inside_a_longer_name_is_marked_too():
+    text = "Spółka zajmie się terminalem instalacyjnym w Gdyni."
+    entities = [
+        {"name": "Gdynia", "type": "MIEJSCE"},
+        {"name": "Terminal instalacyjny w Gdyni", "aliases": ["terminalem instalacyjnym w Gdyni"]},
+    ]
+    gdynia, terminal = with_mentions(text, entities)[0]
+    assert [text[a:b] for a, b in gdynia["marks"]] == ["Gdyni"]
+    assert [text[a:b] for a, b in terminal["marks"]] == ["terminalem instalacyjnym w Gdyni"]
+    assert gdynia["spans"] == [[0, len(text)]] and gdynia["inferred"] == []
+
+
+def test_place_that_is_part_of_a_name_is_not_marked():
+    text = "Pogoń Szczecin wygrała z Zarządem Portu Gdynia."
+    entities = [
+        {"name": "Szczecin", "type": "MIEJSCE"},
+        {"name": "Gdynia", "type": "MIEJSCE"},
+        {"name": "Pogoń Szczecin", "type": "ORGANIZACJA"},
+        {"name": "Zarząd Portu Gdynia", "aliases": ["Zarządem Portu Gdynia"]},
+    ]
+    szczecin, gdynia, *_ = with_mentions(text, entities)[0]
+    assert szczecin["marks"] == [] and gdynia["marks"] == []
