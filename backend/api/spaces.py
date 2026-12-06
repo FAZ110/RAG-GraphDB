@@ -1,7 +1,10 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from api.dependencies import Owner, SpaceAccess, space_scope
 from db.errors import SpaceNameTakenError
+from db.spaces.pulse import space_pulse
 from db.spaces.spaces import (
     create_space,
     delete_space,
@@ -20,6 +23,7 @@ from schemas.spaces import (
     Space,
     SpaceCreate,
     SpaceOrder,
+    SpacePulse,
     SpaceStats,
     SpaceUpdate,
 )
@@ -72,6 +76,11 @@ async def get_space_by_id(space: SpaceAccess):
 @router.get("/{space_id}/stats", response_model=SpaceStats)
 async def get_space_stats(space: SpaceAccess):
     return await space_stats(space)
+
+
+@router.get("/{space_id}/pulse", response_model=SpacePulse)
+async def get_space_pulse(space: SpaceAccess, since: datetime | None = None):
+    return await space_pulse(space, since)
 
 
 def _effective(settings: dict) -> dict:
