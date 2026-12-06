@@ -17,6 +17,29 @@ def test_valid_graph_normalises_type_aliases_and_evidence():
     assert (n.type, n.aliases, n.evidence) == ("OSOBA", ["JK"], ["3"])
 
 
+def test_pronouns_and_lone_common_words_are_not_aliases():
+    aliases = ["Jego", "które", "koncern", "BSE", "Wiśniewski", "iPhone", "Nowa szefowa BSE"]
+    assert validate_graph_json(graph({"aliases": aliases})).nodes[0].aliases == [
+        "BSE", "Wiśniewski", "iPhone", "Nowa szefowa BSE"
+    ]  # fmt: skip
+
+
+def test_denied_relations_are_dropped():
+    g = validate_graph_json(
+        {
+            "nodes": [
+                {"id": "1", "label": "FIRMA", "properties": {"name": "A"}},
+                {"id": "2", "label": "FIRMA", "properties": {"name": "B"}},
+            ],
+            "edges": [
+                {"source": "1", "target": "2", "type": "NIE_PRZEJĄŁ_UDZIAŁÓW_W"},
+                {"source": "1", "target": "2", "type": "ROZWAŻA_ZAKUP"},
+            ],
+        }
+    )
+    assert [e.type for e in g.edges] == ["ROZWAŻA_ZAKUP"]
+
+
 def test_unknown_type_becomes_none():
     assert validate_graph_json(graph({"type": "KOT"})).nodes[0].type is None
 
