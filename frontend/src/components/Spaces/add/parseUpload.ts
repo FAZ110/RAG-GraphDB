@@ -1,4 +1,7 @@
 import type { ArticleRequest } from '@/types'
+import { isRecord, readField } from './json/articleFields'
+import { findArticles } from './json/findArticles'
+import { parseLooseJson } from './json/looseJson'
 
 export interface UploadItem {
   key: string
@@ -14,29 +17,23 @@ export interface UploadItem {
 let counter = 0
 
 function toItems(parsed: unknown, from: string | null): UploadItem[] {
-  const list = Array.isArray(parsed) ? parsed : [parsed]
-  return list.map((raw) => {
-    const a = (raw ?? {}) as Partial<ArticleRequest>
-    const content = typeof a.content === 'string' ? a.content.trim() : ''
+  return findArticles(parsed).map((raw) => {
+    const record = isRecord(raw) ? raw : {}
+    const content = typeof raw === 'string' ? raw.trim() : readField(record, 'content')
     return {
       key: `u${counter++}`,
-      title: typeof a.title === 'string' ? a.title.trim() : '',
-      url: typeof a.url === 'string' ? a.url.trim() : '',
+      title: readField(record, 'title'),
+      url: readField(record, 'url'),
       content,
       from,
-      problem: content ? null : 'Brak treści artykułu (pole content)',
+      problem: content ? null : 'Brak treści artykułu',
     }
   })
 }
 
 export function parseArticlesJson(text: string): UploadItem[] | null {
-  const trimmed = text.trim()
-  if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return null
-  try {
-    return toItems(JSON.parse(trimmed), null)
-  } catch {
-    return null
-  }
+  const parsed = parseLooseJson(text)
+  return parsed === undefined ? null : toItems(parsed, null)
 }
 
 export function textItem(title: string, url: string, content: string): UploadItem {
@@ -47,11 +44,9 @@ export async function parseFile(file: File): Promise<UploadItem[]> {
   if (!file.name.toLowerCase().endsWith('.json')) {
     throw new Error(`${file.name}: obsługiwane są tylko pliki .json`)
   }
-  try {
-    return toItems(JSON.parse(await file.text()), file.name)
-  } catch {
-    throw new Error(`${file.name}: to nie jest poprawny JSON`)
-  }
+  const parsed = parseLooseJson(await file.text())
+  if (parsed === undefined) throw new Error(`${file.name}: to nie jest poprawny JSON`)
+  return toItems(parsed, file.name)
 }
 
 export function toRequest(item: UploadItem): ArticleRequest {
