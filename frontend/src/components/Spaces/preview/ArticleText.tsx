@@ -56,14 +56,16 @@ export function ArticleText({ content, marks, lit, tints, onPick }: Props) {
   const barRef = useRef<HTMLSpanElement>(null)
   useMarginBar(textRef, barRef, tints)
 
-  const named = (from: number, to: number): ReactNode[] => {
+  const named = (from: number, to: number, within = marks ?? []): ReactNode[] => {
     const parts: ReactNode[] = []
     let last = from
-    for (const m of marks ?? []) {
-      if (m.end <= from || m.start >= to) continue
+    const here = within.filter((m) => m.end > from && m.start < to)
+    for (const m of here) {
+      if (m.start < last) continue
       const a = Math.max(m.start, from)
       const b = Math.min(m.end, to)
       if (a > last) parts.push(content.slice(last, a))
+      const inner = here.filter((n) => n !== m && n.start >= m.start && n.end <= m.end)
       const ink = inkFor(m.label)
       const on = lit.has(m.name)
       parts.push(
@@ -71,7 +73,10 @@ export function ArticleText({ content, marks, lit, tints, onPick }: Props) {
           key={`entity-${a}`}
           data-entity={m.name}
           title={`${m.name} (${typeName(m.label)})`}
-          onClick={() => onPick(m.name, m.start)}
+          onClick={(e) => {
+            e.stopPropagation()
+            onPick(m.name, m.start)
+          }}
           className="cursor-pointer bg-transparent text-inherit underline decoration-transparent decoration-2 underline-offset-4 transition-colors hover:decoration-(--ink)"
           style={
             {
@@ -84,7 +89,7 @@ export function ArticleText({ content, marks, lit, tints, onPick }: Props) {
             } as CSSProperties
           }
         >
-          {content.slice(a, b)}
+          {named(a, b, inner)}
         </mark>
       )
       last = b

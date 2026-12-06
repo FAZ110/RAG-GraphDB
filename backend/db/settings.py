@@ -26,7 +26,13 @@ async def list_custom_providers(scope: UserScope) -> list[dict]:
 
 @translates_neo4j_errors
 async def create_custom_provider(
-    scope: UserScope, name: str, base_url: str, model: str, api_key: str | None, local: bool
+    scope: UserScope,
+    name: str,
+    base_url: str,
+    model: str,
+    api_key: str | None,
+    local: bool,
+    reasoning_effort: str | None = None,
 ) -> dict:
     params = {
         "id": str(uuid.uuid4()),
@@ -34,6 +40,7 @@ async def create_custom_provider(
         "base_url": base_url,
         "model": model,
         "local": local,
+        "reasoning_effort": reasoning_effort,
         **_key_fields(api_key or ""),
     }
     [row] = await gate.change(scope, _QUERIES["create_custom_provider"], params)
@@ -49,6 +56,7 @@ async def update_custom_provider(
     model: str,
     api_key: str | None,
     local: bool,
+    reasoning_effort: str | None = None,
 ) -> dict | None:
     params = {
         "id": provider_id,
@@ -56,6 +64,7 @@ async def update_custom_provider(
         "base_url": base_url,
         "model": model,
         "local": local,
+        "reasoning_effort": reasoning_effort,
         "replace_key": api_key is not None,
         **_key_fields(api_key or ""),
     }
@@ -93,6 +102,7 @@ def custom_provider_config(scope: SpaceScope | UserScope, provider_id: str) -> d
         "base_url": row["base_url"],
         "model": row["model"],
         "api_key": decrypt(token) if token else None,
+        "reasoning_effort": row["reasoning_effort"],
     }
 
 

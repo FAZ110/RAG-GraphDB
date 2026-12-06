@@ -2,6 +2,7 @@ import re
 
 from pydantic import BaseModel, field_validator, model_validator
 
+from db.alias_words import is_name
 from services.dedup import normalize_name
 
 ENTITY_TYPES = {"OSOBA", "ORGANIZACJA", "MIEJSCE", "WYDARZENIE", "PRODUKT", "POJĘCIE"}
@@ -76,7 +77,9 @@ class NodeSchema(BaseModel):
     def drop_blank_and_own_name(self):
         name = self.properties["name"].strip()
         self.aliases = list(
-            dict.fromkeys(a.strip() for a in self.aliases if a.strip() not in ("", name))
+            dict.fromkeys(
+                a.strip() for a in self.aliases if a.strip() not in ("", name) and is_name(a)
+            )
         )
         return self
 
@@ -101,6 +104,11 @@ class EdgeSchema(BaseModel):
 class GraphSchema(BaseModel):
     nodes: list[NodeSchema]
     edges: list[EdgeSchema]
+
+    @model_validator(mode="after")
+    def drop_denied_relations(self):
+        self.edges = [e for e in self.edges if not e.type.strip().upper().startswith("NIE_")]
+        return self
 
     @model_validator(mode="after")
     def edges_reference_known_nodes(self):

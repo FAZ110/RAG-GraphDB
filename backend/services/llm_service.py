@@ -178,10 +178,16 @@ Bardzo ważne zasady:
    przezwiska, samo nazwisko, nazwę potoczną, dokładnie tak, jak stoją w tekście
    (np. dla "Paris Saint-Germain": ["PSG", "Paryżanie"]). Pusta lista tylko wtedy, gdy tekst
    używa wyłącznie pełnej nazwy.
+   Aliasy to WYŁĄCZNIE nazwy. Nie wpisuj tam zaimków (jego, jej, który, nich, tego),
+   czasowników ani słów z cytatów, ani samych rzeczowników pospolitych i opisów
+   (spółka, koncern, fundusz, klub, prezes). Takie wzmianki wskaż tylko w "evidence" (zasada 8).
 3. Pole "id" to wewnętrzny identyfikator do budowania relacji (np. "p1", "org_microsoft").
 4. Typy relacji pisz WYŁĄCZNIE po polsku, wielkimi literami z podkreślnikami,
    np. PRACUJE_W, JEST_CZĘŚCIĄ, POSIADA, LECZY, GRA_W. Nie używaj angielskich typów
    (np. WORKS_AT, OWNS, PLAYS_FOR) - także gdy tekst zawiera angielskie nazwy.
+   Wyodrębniaj tylko relacje, które tekst przedstawia jako prawdziwe lub zamierzone
+   (np. ROZWAŻA_ZAKUP). Gdy tekst czemuś zaprzecza ("nie przejął udziałów",
+   "nie są spokrewnieni"), nie twórz tej relacji ani relacji z przeczeniem w typie (NIE_PRZEJĄŁ).
 5. Pola "source" i "target" MUSZĄ odpowiadać istniejącym "id" węzłów.
 6. Każdy węzeł MUSI mieć właściwość "description": jedno krótkie zdanie (do 15 słów)
    mówiące, kim lub czym jest ten byt, na podstawie tekstu (np. "spółka paliwowa
@@ -279,7 +285,8 @@ class LLMService:
                 http_client=DefaultHttpxClient(follow_redirects=False),
             )
             self._model = config["model"]
-            self._extra = {}
+            effort = config.get("reasoning_effort")
+            self._extra = {"reasoning_effort": effort} if effort else {}
             self._stream = True
         else:
             self._client = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY, max_retries=0)

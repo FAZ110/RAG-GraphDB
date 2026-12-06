@@ -19,6 +19,7 @@ import {
 import { Switch } from '@/components/admin/Switch'
 import { cn } from '@/lib/utils'
 import type { CustomProvider } from '@/types'
+import { ReasoningSelect } from './ReasoningSelect'
 
 const NEW = 'new'
 
@@ -213,6 +214,7 @@ function ProviderForm({ saved, onDone }: { saved: CustomProvider | null; onDone:
   const [model, setModel] = useState(saved?.model ?? '')
   const [apiKey, setApiKey] = useState('')
   const [local, setLocal] = useState(saved?.local ?? false)
+  const [reasoning, setReasoning] = useState(saved?.reasoning_effort ?? null)
   const save = useSaveCustomProvider(saved?.id ?? null)
   const check = useTestCustomProvider()
   const keyRequired = !!saved?.has_api_key && baseUrl.trim() !== saved.base_url
@@ -228,7 +230,14 @@ function ProviderForm({ saved, onDone }: { saved: CustomProvider | null; onDone:
   const submit = (e: FormEvent) => {
     e.preventDefault()
     save.mutate(
-      { name, base_url: baseUrl, model, api_key: apiKey.trim() || null, local },
+      {
+        name,
+        base_url: baseUrl,
+        model,
+        api_key: apiKey.trim() || null,
+        local,
+        reasoning_effort: reasoning,
+      },
       { onSuccess: onDone }
     )
   }
@@ -276,6 +285,9 @@ function ProviderForm({ saved, onDone }: { saved: CustomProvider | null; onDone:
               onChange={(e) => setApiKey(e.target.value)}
             />
           </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <ReasoningSelect value={reasoning} onChange={setReasoning} />
         </div>
         <div className="flex items-center gap-3 sm:col-span-2">
           <Switch checked={local} onChange={setLocal} label="Model lokalny" />

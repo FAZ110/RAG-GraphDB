@@ -98,6 +98,8 @@ export interface Space {
   entity_count: number
 }
 
+export type ReasoningEffort = 'low' | 'medium' | 'high'
+
 export interface CustomProvider {
   id: string
   name: string
@@ -106,6 +108,7 @@ export interface CustomProvider {
   has_api_key: boolean
   api_key_hint: string | null
   local: boolean
+  reasoning_effort: ReasoningEffort | null
 }
 
 export interface CustomProviderInput {
@@ -114,6 +117,7 @@ export interface CustomProviderInput {
   model: string
   api_key: string | null
   local: boolean
+  reasoning_effort: ReasoningEffort | null
 }
 
 export interface ProviderCheck {

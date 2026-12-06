@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, StringConstraints
 
@@ -7,6 +7,7 @@ BaseUrl = Annotated[
     str, StringConstraints(strip_whitespace=True, pattern=r"^https?://\S+$", max_length=300)
 ]
 ApiKey = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+ReasoningEffort = Literal["low", "medium", "high"]
 
 
 class CustomProvider(BaseModel):
@@ -17,6 +18,7 @@ class CustomProvider(BaseModel):
     has_api_key: bool
     api_key_hint: str | None
     local: bool
+    reasoning_effort: ReasoningEffort | None = None
 
 
 class CustomProviderIn(BaseModel):
@@ -26,6 +28,7 @@ class CustomProviderIn(BaseModel):
     api_key: ApiKey | None = None
     # On the user's computer (behind a tunnel): gets one request at a time.
     local: bool = False
+    reasoning_effort: ReasoningEffort | None = None
 
 
 class ProviderTestIn(BaseModel):

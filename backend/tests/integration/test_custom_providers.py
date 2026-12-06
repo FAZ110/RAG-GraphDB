@@ -158,6 +158,19 @@ def test_local_defaults_to_off_and_can_be_switched_on(client, alice, provider):
     assert client.get("/settings/providers", headers=alice.headers).json()[0]["local"] is True
 
 
+def test_reasoning_effort_is_saved_and_reaches_the_model_config(client, alice, provider):
+    from db.access.scopes import UserScope
+    from db.settings import custom_provider_config
+
+    assert provider["reasoning_effort"] is None
+    r = put(client, alice, provider["id"], **BASE, reasoning_effort="high")
+    assert r.json()["reasoning_effort"] == "high"
+    config = custom_provider_config(UserScope(user_id=alice.id), provider["id"])
+    assert config["reasoning_effort"] == "high"
+    assert put(client, alice, provider["id"], **BASE).json()["reasoning_effort"] is None
+    assert put(client, alice, provider["id"], **BASE, reasoning_effort="max").status_code == 422
+
+
 def test_worker_reads_the_saved_switch(client, alice, provider):
     from db.settings import custom_provider_is_local
 

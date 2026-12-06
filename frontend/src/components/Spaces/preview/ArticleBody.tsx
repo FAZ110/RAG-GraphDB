@@ -42,7 +42,7 @@ export function ArticleBody({
         .flatMap((e): EntityMark[] =>
           e.marks.map(([start, end]) => ({ start, end, name: e.name, label: e.label }))
         )
-        .sort((x, y) => x.start - y.start),
+        .sort((x, y) => x.start - y.start || y.end - x.end),
     [article.entities]
   )
   const fragments = useMemo(() => {

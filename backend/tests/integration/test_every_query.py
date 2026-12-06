@@ -70,7 +70,7 @@ def _sample_params(bob: dict) -> dict:
         "keep_id": bob["nodes"][0], "label": "OSOBA", "labels": ["OSOBA"], "lexical": 1.0,
         "lexical_min": 0.0, "limit": 100, "local": True, "min_shared": 1, "model": "m", "name": "Jan", "names": ["Jan", _BOBS_ONLY], "prefixes": ["jan", "bob"],
         "node_id": bob["nodes"][0], "nodes_count": 0, "offset": 0, "old_label": "OSOBA",
-        "preset": "people", "props": {}, "provider": "local", "q": "a", "replace_key": True,
+        "preset": "people", "props": {}, "provider": "local", "q": "a", "reasoning_effort": None, "replace_key": True,
         "requested_id": bob["space"], "revision": 0, "score": 1.0,
         "score_min": 0.0, "search_k": 100, "search_top": 100, "since": None,
         "source_id": bob["nodes"][0], "source_key": "k", "source_label": "OSOBA",
