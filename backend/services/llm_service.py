@@ -25,13 +25,11 @@ from db.settings import custom_provider_config
 
 _GROQ_MAX_COMPLETION_TOKENS = 8000
 CUSTOM_PROVIDER_PREFIX = "custom:"
-# A real graph is tens of KB; a server streaming without end is cut off here.
 _MAX_STREAMED_CHARS = 1_000_000
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
 def _provider_error(e: APIStatusError) -> tuple[str | None, str | None]:
-    """The code and message the provider put in its error body, when it gave them."""
     body = e.body.get("error", e.body) if isinstance(e.body, dict) else None
     if not isinstance(body, dict):
         return None, None
@@ -39,7 +37,6 @@ def _provider_error(e: APIStatusError) -> tuple[str | None, str | None]:
 
 
 def describe_llm_error(e: Exception, model: str) -> str | None:
-    """A readable message for failures of the model's server; None for anything else."""
     if isinstance(e, APITimeoutError):
         return "Serwer modelu nie odpowiedział na czas."
     if isinstance(e, APIConnectionError):
@@ -48,14 +45,12 @@ def describe_llm_error(e: Exception, model: str) -> str | None:
         return None
     code = e.status_code
     provider_code, provider_message = _provider_error(e)
-    # Groq checks the JSON itself under response_format and refuses an invalid answer.
     if provider_code == "json_validate_failed":
         return "Model zwrócił niepoprawny JSON. To się zdarza losowo: ponów ekstrakcję artykułu."
     if code in (401, 403):
         return "Serwer modelu odrzucił klucz API."
     if code == 404:
         return f"Serwer modelu nie zna modelu „{model}” albo adres API jest błędny."
-    # 502/530: the tunnel or proxy is up, but nothing answers behind it (e.g. LM Studio stopped).
     if code in (502, 530):
         return (
             "Adres odpowiada, ale serwer modelu za nim nie działa: "
@@ -74,8 +69,6 @@ def describe_llm_error(e: Exception, model: str) -> str | None:
 
 DEFAULT_LABELS = ["OSOBA", "ORGANIZACJA", "MIEJSCE", "WYDARZENIE"]
 
-# Ready label sets the UI puts into a space's labels; the space stores only the labels.
-# Each names people and organisations too: with strict labels, whatever has no label is dropped.
 LABEL_DOMAINS: dict[str, dict] = {
     "general": {"name": "Ogólna", "labels": DEFAULT_LABELS},
     "business": {
@@ -100,7 +93,6 @@ LABEL_DOMAINS: dict[str, dict] = {
     },
 }
 
-# The only extra instructions a user can send to the model: they pick a key, never write text.
 EXTRACTION_PRESETS: dict[str, dict[str, str]] = {
     "people": {
         "name": "Powiązania osobowe",
@@ -140,8 +132,6 @@ EXTRACTION_PRESETS: dict[str, dict[str, str]] = {
     },
 }
 
-# Sits in the main prompt right before the article, so it works with any chat template
-# and says outright which rule it narrows.
 _SCOPE_SECTION = """\
 ZAKRES EKSTRAKCJI — ma pierwszeństwo przed zasadą 1 w kwestii tego, które byty i relacje \
 wyodrębniać. Format odpowiedzi i pozostałe zasady obowiązują bez zmian.
@@ -154,7 +144,6 @@ Dobierz etykiety (label) odpowiednio do domeny tekstu (np. {labels} lub inne pas
    Etykiety pisz wielkimi literami, np. OSOBA, FIRMA, PRODUKT.\
 """
 
-# The model may still stray; only_labels() drops what it returns outside the list.
 _STRICT_LABEL_RULE = """\
 Jako etykiety (label) używaj WYŁĄCZNIE tych: {labels}.
    Bytów, które nie pasują do żadnej z nich, nie wyodrębniaj. Ograniczenie dotyczy tylko
@@ -185,8 +174,10 @@ Bardzo ważne zasady:
    Ten sam byt w całym tekście musi mieć dokładnie tę samą nazwę.
    W "name" podawaj zawsze pełną, oficjalną nazwę, także gdy tekst używa skrótu lub przezwiska
    (np. "Narodowy Bank Polski", nie "NBP"; "Robert Lewandowski", nie "Lewy").
-   Skróty, przezwiska i inne warianty nazwy użyte w tekście wpisz do listy "aliases"
-   (pusta lista, jeśli ich nie ma).
+   Do listy "aliases" wpisz KAŻDĄ inną postać, w jakiej tekst nazywa ten byt: skróty,
+   przezwiska, samo nazwisko, nazwę potoczną, dokładnie tak, jak stoją w tekście
+   (np. dla "Paris Saint-Germain": ["PSG", "Paryżanie"]). Pusta lista tylko wtedy, gdy tekst
+   używa wyłącznie pełnej nazwy.
 3. Pole "id" to wewnętrzny identyfikator do budowania relacji (np. "p1", "org_microsoft").
 4. Typy relacji pisz WYŁĄCZNIE po polsku, wielkimi literami z podkreślnikami,
    np. PRACUJE_W, JEST_CZĘŚCIĄ, POSIADA, LECZY, GRA_W. Nie używaj angielskich typów
@@ -204,9 +195,11 @@ Bardzo ważne zasady:
    Przykład: {{"label": "FIRMA", "type": "ORGANIZACJA", ...}},
    {{"label": "LEKARZ", "type": "OSOBA", ...}}, {{"label": "LIGA", "type": "WYDARZENIE", ...}}.
 8. Treść jest podzielona na zdania, każde poprzedzone identyfikatorem w nawiasie, np. [S3].
-   Każdy węzeł i każda krawędź MUSI mieć pole "evidence": lista 1-2 identyfikatorów zdań
-   (np. ["S3"]), które najlepiej uzasadniają ten byt lub tę relację. Podawaj wyłącznie
-   identyfikatory istniejące w treści.
+   Każdy węzeł MUSI mieć pole "evidence": lista identyfikatorów WSZYSTKICH zdań, w których
+   mowa o tym bycie, także gdy tekst nazywa go inaczej (skrótem, samym nazwiskiem, zaimkiem
+   lub opisowo, np. "trener", "spółka"), np. ["S1", "S4", "S7"].
+   Każda krawędź MUSI mieć pole "evidence": lista 1-2 identyfikatorów zdań, które najlepiej
+   uzasadniają tę relację. Podawaj wyłącznie identyfikatory istniejące w treści.
 9. Zwróć TYLKO surowy JSON — bez komentarzy, bez tekstu poza JSON.
 
 {scope}Tytuł: {title}
@@ -215,7 +208,6 @@ Treść: {content}\
 
 
 def extraction_prompt_preview() -> dict:
-    """The prompt as sent, with its slots left as {name} for the UI to fill in live."""
     return {
         "scope": _SCOPE_SECTION.format(rules="{rules}"),
         "label_rule": _LABEL_RULE,
@@ -230,7 +222,6 @@ def extraction_prompt_preview() -> dict:
 
 
 def check_model(base_url: str, model: str, api_key: str | None) -> tuple[bool, str]:
-    """Asks the server for its models; the URL must already have passed ensure_public_url."""
     client = OpenAI(
         base_url=base_url,
         api_key=api_key or "none",
@@ -280,8 +271,6 @@ class LLMService:
             config = custom_provider_config(scope, provider_id) if scope else None
             if config is None:
                 raise ValueError("Custom LLM provider no longer exists, pick another model")
-            # Checked again on every call: the host's DNS may have changed since it was saved,
-            # and no redirects, which could lead back into our network.
             ensure_public_url(config["base_url"])
             self._client = OpenAI(
                 base_url=config["base_url"],
@@ -348,8 +337,6 @@ class LLMService:
     def _complete_shaped(
         self, messages: list[dict], response_format: dict | None
     ) -> tuple[str | None, str | None]:
-        """With the answer's schema where the provider takes one; a provider that refuses it
-        is asked again without, and not given one again."""
         if response_format is None or not self._takes_schema:
             return self._complete(messages)
         try:
@@ -364,7 +351,7 @@ class LLMService:
         try:
             raw, finish_reason = self._complete_shaped(messages, response_format)
         except RateLimitError:
-            raise  # retried by the task
+            raise
         except (APIConnectionError, APIStatusError) as e:
             raise ValueError(describe_llm_error(e, self._model)) from e
 
@@ -377,7 +364,6 @@ class LLMService:
         if not raw:
             raise ValueError("Empty response from LLM")
 
-        # Reasoning models (Qwen3, DeepSeek-R1...) may think out loud before the JSON.
         cleaned = _THINK_BLOCK.sub("", raw).strip()
         cleaned = re.sub(r"^```[a-z]*\n?", "", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"```$", "", cleaned).strip()

@@ -41,7 +41,7 @@ from services.dedup import (
     resolve_batch,
 )
 from services.embedding_service import embedding_text, get_embedding_service
-from services.evidence import mentioning, numbered, split_sentences, to_spans
+from services.evidence import numbered, split_sentences, to_spans
 from services.jobs.llm_quota import server_llm_wait
 from services.jobs.results import push_result
 from services.llm_service import (
@@ -50,36 +50,28 @@ from services.llm_service import (
     EXTRACTION_PRESETS,
     LLMService,
 )
+from services.mentions import mentioning, names_of
 
 CUSTOM_QUEUE = "custom"
 
 _TASK_OPTIONS = {"bind": True, "max_retries": 5, "soft_time_limit": 120, "time_limit": 130}
 _CUSTOM_TIME_LIMIT = 630
-# A task waiting for a free slot of its model goes back to the queue instead of holding a
-# worker thread; 360 tries 10 s apart is an hour of waiting at most.
 _SLOT_KEY = "llm-slot:local:{provider_id}"
 _SLOT_RETRY_DELAY = 10
 _SLOT_MAX_RETRIES = 360
-# Every 30th try (~5 min) the waiting article's clock is set back, well within the 15 min
-# after which an untouched article counts as stalled.
 _SLOT_KEEP_WAITING_EVERY = 30
 
 
 class ModelBusy(Exception):
-    """The article's local model is busy with another article."""
+    pass
 
 
 def _take_slot(provider: str) -> Callable[[], None]:
-    """The slot of the user's local model, or ModelBusy; returns its release, safe to call
-    twice. A local model gets one request at a time: it answers them one by one, and the rest
-    would wait on an open connection until a tunnel cuts it off (~120 s). Cloud and server
-    models have no slot."""
     if not provider.startswith(CUSTOM_PROVIDER_PREFIX):
         return lambda: None
     provider_id = provider.removeprefix(CUSTOM_PROVIDER_PREFIX)
     if not custom_provider_is_local(provider_id):
         return lambda: None
-    # Expires after the task's hard limit, so a killed worker frees it.
     slot = redis.from_url(REDIS_URL).lock(
         _SLOT_KEY.format(provider_id=provider_id), timeout=_CUSTOM_TIME_LIMIT + 60
     )
@@ -90,13 +82,11 @@ def _take_slot(provider: str) -> Callable[[], None]:
         try:
             slot.release()
         except redis.exceptions.LockError:
-            pass  # released already, or expired meanwhile
+            pass
 
     return release
 
 
-# Server models share one API key, so they share its rate limit: Celery's per worker by default,
-# one counted across all workers when SERVER_LLM_PER_MINUTE is set.
 @celery_app.task(**_TASK_OPTIONS, rate_limit=None if SERVER_LLM_PER_MINUTE else "10/m")
 def extract_article_task(
     self,
@@ -109,9 +99,6 @@ def extract_article_task(
     _extract(self, job_id, article_id, title, provider, token)
 
 
-# Users' own models run on their own keys: a separate queue and worker, no server limit,
-# so they never wait behind server-model jobs.
-# A longer limit: a model on the user's own computer may need minutes for one article.
 @celery_app.task(
     **{**_TASK_OPTIONS, "soft_time_limit": 600, "time_limit": _CUSTOM_TIME_LIMIT},
     queue=CUSTOM_QUEUE,
@@ -125,7 +112,6 @@ def extract_custom_article_task(
 def queue_extraction(
     job_id: str, article_id: str, title: str | None, provider: str, token: str
 ) -> None:
-    """The article's queue token doubles as the task id, so a pause or cancel can drop it."""
     task = (
         extract_custom_article_task
         if provider.startswith(CUSTOM_PROVIDER_PREFIX)
@@ -169,7 +155,6 @@ def _extract(
     if SERVER_LLM_PER_MINUTE and not provider.startswith(CUSTOM_PROVIDER_PREFIX):
         wait = server_llm_wait(redis.from_url(REDIS_URL), SERVER_LLM_PER_MINUTE)
         if wait:
-            # Waiting for a slot is not a failure, so it never uses up the task's retries.
             raise self.retry(countdown=wait, max_retries=None)
     try:
         result = _run_extraction(job_id, article_id, provider, token)
@@ -196,7 +181,6 @@ def _extract(
         except MaxRetriesExceededError:
             result = _error_result(article_id, title, "Rate limit exceeded - too much retries")
 
-    # None: the article was paused or cancelled, and whoever did that reports it.
     if result is None:
         return
     if result["status"] == "error" and not fail_article(article_id, result["error"], token):
@@ -250,8 +234,6 @@ def _find_candidates(db: SyncRunner, vec: list[float]) -> list[dict]:
 
 
 def _run_extraction(job_id: str, article_id: str, provider: str, token: str | None) -> dict | None:
-    # First, before any database write: a task waiting for a busy model costs a read and a
-    # Redis call per try, not an article update.
     release_slot = _take_slot(provider)
     try:
         return _process_article(job_id, article_id, provider, token, release_slot)
@@ -274,35 +256,30 @@ def _process_article(
     title, content = article["title"] or "", article["content"]
     if article["owner_id"] is None:
         return _error_result(article_id, title, "Article's space no longer exists")
-    # The article's own space, read under the task's queue token: the one scope a task gets.
     space = SpaceScope(space_id=article["space_id"], owner_id=article["owner_id"])
-    # Checked again here: a retry reuses the article's last model, which may no longer be allowed.
     if not provider.startswith(CUSTOM_PROVIDER_PREFIX) and not article["server_models"]:
         return _error_result(article_id, title, "Model serwera nie jest dostępny dla tego konta")
     try:
         llm = LLMService(provider=provider, scope=space)
         sentences = split_sentences(content)
-        # A preset removed from the code since it was saved means no extra rules.
         preset = EXTRACTION_PRESETS.get(article["preset"], {})
         labels = article["labels"] or DEFAULT_LABELS
         strict = article["strict_labels"]
         raw_json = llm.generate_graph_json(
             title, numbered(content, sentences), preset.get("rules"), labels, strict
         )
-        release_slot()  # the model is free for the next article while this one is written
+        release_slot()
         graph = validate_graph_json(raw_json)
         if strict:
             graph = only_labels(graph, labels)
         nodes_dicts = [n.model_dump() for n in graph.nodes]
         edges_dicts = [e.model_dump() for e in graph.edges]
-        names = {n["id"]: [n["properties"]["name"], *n["aliases"]] for n in nodes_dicts}
+        names = {n["id"]: names_of({**n, "name": n["properties"]["name"]}) for n in nodes_dicts}
         for node in nodes_dicts:
-            node["evidence"] = to_spans(node["evidence"], content, sentences) or mentioning(
-                content, sentences, names[node["id"]]
-            )
+            node["evidence"] = to_spans(node["evidence"], content, sentences)
         for edge in edges_dicts:
             edge["evidence"] = to_spans(edge["evidence"], content, sentences) or mentioning(
-                content, sentences, names[edge["source"]], names[edge["target"]]
+                content, names[edge["source"]], names[edge["target"]]
             )
 
         embedder = get_embedding_service()

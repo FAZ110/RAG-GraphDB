@@ -53,7 +53,6 @@ export interface LoadedEdge {
   source: string
   target: string
   type: string
-  /** Made in one analysis; the graph does not have it. */
   local?: boolean
 }
 
@@ -159,7 +158,9 @@ export interface MentionedEntity {
   id: string
   name: string
   label: string
+  marks: Span[]
   spans: Span[]
+  inferred: Span[]
 }
 
 export interface ArticleRelationship {
@@ -189,7 +190,6 @@ export interface ArticlesDeleted {
   processing: string[]
 }
 
-/** One upload of articles into a space; counts reflect the articles' current status. */
 export interface Batch {
   id: string
   space_id: string

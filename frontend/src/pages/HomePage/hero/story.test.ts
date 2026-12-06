@@ -52,6 +52,15 @@ describe('changeHeadline', () => {
     )
   })
 
+  it('puts the source articles in the genitive', () => {
+    expect(sentence({ since, ...held, newArticles: 1, newEntities: 13, editedAnalyses: 0 })).toBe(
+      'Od wczoraj przybyło 13 encji z 1 artykułu.'
+    )
+    expect(sentence({ since, ...held, newArticles: 3, newEntities: 40, editedAnalyses: 0 })).toBe(
+      'Od wczoraj przybyło 40 encji z 3 artykułów.'
+    )
+  })
+
   it('agrees the verb with a single entity', () => {
     expect(sentence({ since, ...held, newArticles: 0, newEntities: 1, editedAnalyses: 0 })).toBe(
       'Od wczoraj przybyła 1 encja.'

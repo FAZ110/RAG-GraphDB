@@ -8,6 +8,7 @@ from db.access.runner import Runner, SyncRunner
 from db.access.scopes import SYSTEM, SpaceScope, UserScope
 from db.driver import translates_neo4j_errors
 from services.articles.identity import content_hash, source_key
+from services.mentions import with_mentions
 
 _QUERIES = load_queries(__file__)
 _QUEUE_ALIVE_KEY = "queue-alive:{queue}"
@@ -37,8 +38,6 @@ async def _stale_params() -> dict:
 async def upsert_articles(
     scope: SpaceScope, articles: list[dict], provider: str, force: bool
 ) -> list[dict]:
-    """Store uploaded articles in a space; `unchanged` marks those already processed
-    with the same text."""
 
     rows = [
         {
@@ -74,8 +73,6 @@ async def fail_stalled_of_owner(scope: UserScope) -> None:
 async def claim_for_retry(
     scope: SpaceScope, article_ids: list[str] | None, status: str = "error"
 ) -> list[dict]:
-    """Queue the space's failed (or cancelled) articles again, all of them when `article_ids`
-    is None."""
     await fail_stalled_in_space(scope)
     params = {"article_ids": article_ids, "status": status}
     return [dict(r) for r in await gate.change(scope, _QUERIES["claim_for_retry"], params)]
@@ -90,7 +87,13 @@ async def list_articles(scope: SpaceScope) -> list[dict]:
 @translates_neo4j_errors
 async def get_article(scope: SpaceScope, article_id: str) -> dict | None:
     row = await gate.single(scope, _QUERIES["get_article"], {"article_id": article_id})
-    return _with_native_dates(row) if row else None
+    if row is None:
+        return None
+    article = _with_native_dates(row)
+    entities, relationships = with_mentions(
+        article["content"], article["entities"], article["relationships"]
+    )
+    return {**article, "entities": entities, "relationships": relationships}
 
 
 def _with_native_dates(record) -> dict:
@@ -103,8 +106,6 @@ def _with_native_dates(record) -> dict:
 
 @translates_neo4j_errors
 async def delete_articles(scope: SpaceScope, article_ids: list[str]) -> dict[str, list[str]]:
-    """Remove articles with their share of the graph in one transaction. Ones being
-    extracted are left alone, as the running task would write their graph back."""
 
     async def work(db: Runner) -> dict[str, list[str]]:
         rows = await db.rows(_QUERIES["article_statuses"], {"article_ids": article_ids})
@@ -127,14 +128,11 @@ async def delete_articles(scope: SpaceScope, article_ids: list[str]) -> dict[str
 
 
 def keep_waiting(article_id: str, token: str) -> None:
-    """Guarded by the task's queue token, like start_article."""
     params = {"article_id": article_id, "token": token}
     sync_gate.write(SYSTEM, lambda db: db.run(_QUERIES["keep_waiting"], params))
 
 
 def start_article(article_id: str, token: str) -> dict | None:
-    """None when the article is gone; `runnable` is false when this task no longer owns it.
-    The queue token stands in for a user here: only the task holding it can start the article."""
     row = sync_gate.change(
         SYSTEM, _QUERIES["start_article"], {"article_id": article_id, "token": token}
     )
@@ -142,7 +140,6 @@ def start_article(article_id: str, token: str) -> dict | None:
 
 
 def fail_article(article_id: str, error: str, token: str) -> bool:
-    """False when the article was paused or cancelled meanwhile: nothing to report."""
     params = {"article_id": article_id, "error": error, "token": token}
     return sync_gate.change(SYSTEM, _QUERIES["fail_article"], params)["report"]
 
@@ -153,8 +150,6 @@ def still_running(db: SyncRunner, article_id: str, token: str) -> bool:
 
 
 def release_article(db: SyncRunner, article_id: str) -> None:
-    """Remove the article's previous share of the graph: its id on relationships,
-    relationships no article backs any more, its MENTIONS and orphaned entities."""
     db.run(_QUERIES["release_articles_relationships"], {"article_ids": [article_id]})
     db.run(_QUERIES["release_articles_mentions"], {"article_ids": [article_id]})
 

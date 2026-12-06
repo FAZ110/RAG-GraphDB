@@ -23,7 +23,6 @@ interface Props {
 export function ArticlePreview({ spaceId, articleId, focusId = null, open, onOpenChange }: Props) {
   const article = useArticle(spaceId, articleId)
   const data = article.data
-  // Tied to the article, so the next one opens folded again.
   const [revealedFor, setRevealedFor] = useState<string | null>(null)
   const revealed = data !== undefined && revealedFor === data.id
   const wide = useMediaQuery('(min-width: 64rem)')
@@ -33,7 +32,6 @@ export function ArticlePreview({ spaceId, articleId, focusId = null, open, onOpe
       <DrawerContent
         className={cn(
           'gap-0 p-0 data-[side=right]:sm:max-w-2xl',
-          // As wide as its columns, so it grows to the left as the outline slides out.
           wide
             ? 'flex-row overflow-hidden data-[side=right]:w-auto data-[side=right]:sm:max-w-none'
             : 'overflow-y-auto'
@@ -48,6 +46,7 @@ export function ArticlePreview({ spaceId, articleId, focusId = null, open, onOpe
           </DrawerHeader>
         ) : (
           <ArticleBody
+            key={`${data.id}|${focusId ?? ''}`}
             spaceId={spaceId}
             article={data}
             focusId={focusId}
