@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { RevisionConflict, createAnalysis, saveCanvas } from '@/services/analyses'
 import type { Analysis } from '@/types/analysis'
-import { pending } from './canvasDoc'
+import { pending, placedChanges } from './canvasDoc'
 import type { CanvasDoc } from './canvasDoc'
 
 export type SaveStatus = 'draft' | 'saved' | 'saving' | 'unsaved' | 'error' | 'conflict'
@@ -31,10 +31,12 @@ export function useAutosave({ spaceId, analysis, doc, name, onSaved, onCreated }
     if (busy.current || doc.dirty.size === 0 || status === 'conflict') return
     busy.current = true
     setStatus('saving')
-    const sent = new Map(doc.dirty)
+    let sent = new Map(doc.dirty)
     try {
       if (!target) {
-        const entities = [...doc.entities.entries()].map(([id, p]) => ({ id, x: p.x, y: p.y }))
+        const entities = placedChanges(doc)
+        // Creating sends only entities; relations go out with the next save, at its revision.
+        sent = new Map([...sent].filter(([id]) => doc.entities.has(id)))
         const created = await createAnalysis(spaceId, { name, entities, article_ids: [] })
         setTarget({ id: created.id, revision: created.revision })
         setSavedAt(created.updated_at)

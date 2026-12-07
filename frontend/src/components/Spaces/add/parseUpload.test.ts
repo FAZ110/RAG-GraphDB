@@ -21,13 +21,27 @@ describe('parseArticlesJson', () => {
 
   it('keeps an article without content listed, with the reason', () => {
     const [item] = parseArticlesJson('[{"title": "Pusty", "content": "   "}]')!
-    expect(item.problem).toBe('Brak treści artykułu (pole content)')
+    expect(item.problem).toBe('Brak treści artykułu')
   })
 
   it('ignores fields of the wrong type and null entries', () => {
     const items = parseArticlesJson('[{"title": 5, "url": ["x"], "content": "A"}, null]')!
     expect(items[0]).toMatchObject({ title: '', url: '', content: 'A', problem: null })
     expect(items[1].problem).not.toBeNull()
+  })
+
+  it('reads a messy export: wrapper, extra and renamed fields, trailing commas', () => {
+    const text = `{
+      "status": "ok",
+      "articles": [
+        {"headline": "T", "author": "X", "link": "https://e.com", "body": "Tekst", "views": 3,},
+        {"title": "Pusty", "tags": ["a"]},
+      ],
+    }`
+    expect(parseArticlesJson(text)).toMatchObject([
+      { title: 'T', url: 'https://e.com', content: 'Tekst', problem: null },
+      { title: 'Pusty', content: '', problem: 'Brak treści artykułu' },
+    ])
   })
 
   it('gives every item its own key', () => {
@@ -52,6 +66,11 @@ describe('files', () => {
     await expect(parseFile(file('zly.json', '{nope'))).rejects.toThrow(
       'zly.json: to nie jest poprawny JSON'
     )
+  })
+
+  it('reads a file with a wrapper and trailing commas', async () => {
+    const items = await parseFile(file('eksport.json', '{"data": [{"text": "A"},],}'))
+    expect(items.map((i) => i.content)).toEqual(['A'])
   })
 
   it('reports a bad file without losing the good ones', async () => {

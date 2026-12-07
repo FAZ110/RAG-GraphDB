@@ -4,6 +4,7 @@ import { inkFor } from '@/design/inks'
 import { useNodeSources } from '@/hooks/useSpaces'
 import { cn } from '@/lib/utils'
 import type { LoadedNode } from '@/types'
+import { FRAGMENT_FORMS, pluralForm } from '@/components/Spaces/spaceText'
 import { MarkedNames } from './MarkedNames'
 import { Section } from './Section'
 
@@ -15,7 +16,6 @@ interface Props {
   onOpenArticle: (articleId: string) => void
 }
 
-/** Where the articles mention the entity: each article, then the sentence with it marked. */
 export function Mentions({ spaceId, node, onOpenArticle }: Props) {
   const sources = useNodeSources(spaceId, node.id)
   const names = [node.name, ...((node.properties.aliases as string[] | undefined) ?? [])]
@@ -42,6 +42,11 @@ export function Mentions({ spaceId, node, onOpenArticle }: Props) {
               <span className="flex items-center gap-1.5 text-xs font-medium text-fg-muted">
                 <FileTextIcon className="size-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">{s.title || 'Artykuł bez tytułu'}</span>
+                {s.quotes.length > 1 && (
+                  <span className="ml-auto shrink-0 font-normal text-fg-subtle tabular-nums">
+                    {s.quotes.length} {pluralForm(s.quotes.length, FRAGMENT_FORMS)}
+                  </span>
+                )}
               </span>
               {s.quotes[0] && (
                 <span className="mt-1 line-clamp-3 text-sm leading-snug text-fg-soft">

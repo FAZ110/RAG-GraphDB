@@ -2,6 +2,7 @@ import {
   ChartColumnIcon,
   LoaderCircleIcon,
   ScanIcon,
+  ShareIcon,
   TriangleAlertIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -27,6 +28,7 @@ interface Props {
   onStats: () => void
   onZoom: (factor: number) => void
   onFit: () => void
+  onExport?: () => void
 }
 
 const COLOR_MODES: { value: ColorBy; label: string }[] = [
@@ -51,7 +53,7 @@ export function MapBar(props: Props) {
       </span>
       {truncated && (
         <Tooltip
-          content={`Pokazano ${props.nodes} z ${props.total} ${pluralForm(props.total, ENTITY_FORMS)}. Najsłabiej powiązane pominięto, żeby mapa działała płynnie.`}
+          content={`Pokazano ${props.nodes} z ${props.total} encji. Najsłabiej powiązane pominięto, żeby mapa działała płynnie.`}
           side="bottom"
         >
           <span
@@ -116,6 +118,15 @@ export function MapBar(props: Props) {
         </IconButton>
         <IconButton variant="ghost" size="icon-sm" label="Pokaż wszystko (F)" onClick={props.onFit}>
           <ScanIcon />
+        </IconButton>
+        <IconButton
+          variant="ghost"
+          size="icon-sm"
+          label="Eksportuj do GraphML"
+          disabled={!props.onExport}
+          onClick={props.onExport}
+        >
+          <ShareIcon />
         </IconButton>
       </span>
     </div>

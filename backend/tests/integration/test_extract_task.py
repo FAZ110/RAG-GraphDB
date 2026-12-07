@@ -1,8 +1,12 @@
 import copy
+from types import SimpleNamespace
 
 import pytest
+import redis
 
-from tasks.extract_task import _extract, _run_extraction
+from core.config import REDIS_URL
+from services.llm_service import EXTRACTION_PRESETS
+from tasks.extract_task import _SLOT_KEY, _extract, _run_extraction
 from tests.integration.conftest import FakeLLM, article_status, cypher, job_results
 
 TEXT = "Jan Kowalski mieszka w Warszawie. Lubi spacery."
@@ -20,7 +24,7 @@ GRAPH = {
 @pytest.fixture
 def llm(monkeypatch) -> FakeLLM:
     fake = FakeLLM(GRAPH)
-    monkeypatch.setattr("tasks.extract_task.LLMService", lambda provider, owner_id: fake)
+    monkeypatch.setattr("tasks.extract_task.LLMService", lambda provider, scope: fake)
     return fake
 
 
@@ -55,6 +59,67 @@ def test_extraction_writes_graph_and_marks_ok(client, alice, space, llm, uploade
     assert article_status(task["article_id"]) == "ok"
     assert entities(space) == ["Jan Kowalski", "Warszawa"]
     assert "[S1] Jan Kowalski mieszka w Warszawie." in llm.calls[0]["content"]
+
+
+def test_chosen_preset_reaches_the_model_and_unknown_one_is_rejected(
+    client, alice, space, llm, uploaded
+):
+    url = f"/spaces/{space}/extraction-settings"
+    assert client.put(url, json={"preset": "nope"}, headers=alice.headers).status_code == 422
+    run(uploaded(TEXT, "https://example.com/1"))
+    assert llm.calls[0]["rules"] is None
+
+    saved = client.put(url, json={"preset": "people"}, headers=alice.headers)
+    assert saved.json()["preset"] == "people"
+    assert saved.json()["presets"][0]["rules"] == EXTRACTION_PRESETS["people"]["rules"]
+    run(uploaded("Anna Nowak zna Jana.", "https://example.com/2"))
+    assert llm.calls[1]["rules"] == EXTRACTION_PRESETS["people"]["rules"]
+    # Every ready label set must come back unchanged through the validation saving puts it through.
+    for domain in saved.json()["domains"]:
+        r = client.put(url, json={"labels": domain["labels"]}, headers=alice.headers)
+        assert r.json()["labels"] == domain["labels"], domain["key"]
+    # The preview keeps the prompt's literal JSON braces and leaves only the UI slots.
+    prompt = saved.json()["prompt"]
+    assert "{rules}" in prompt["scope"]
+    assert "{label_rule}" in prompt["user"] and "{scope}" in prompt["user"]
+    assert "{labels}" in prompt["label_rule"] and "{labels}" in prompt["strict_label_rule"]
+    assert '{"id": "unikalny_id"' in prompt["user"]
+
+
+def test_strict_labels_keep_only_listed_entities(client, alice, space, llm, uploaded):
+    url = f"/spaces/{space}/extraction-settings"
+    saved = client.put(
+        url, json={"labels": ["OSOBA"], "strict_labels": True}, headers=alice.headers
+    )
+    assert saved.json()["strict_labels"] is True
+
+    result = run(uploaded())
+    assert llm.calls[0]["strict"] is True
+    # Warszawa is a MIEJSCE: it goes, and the edge to it with it.
+    assert entities(space) == ["Jan Kowalski"]
+    assert result["edges_count"] == 0
+
+    # The article keeps what it was extracted with, also once the space's settings move on.
+    client.put(url, json={"preset": "people"}, headers=alice.headers)
+    [listed] = client.get(f"/spaces/{space}/articles", headers=alice.headers).json()
+    assert (
+        listed["extraction_preset"],
+        listed["extraction_labels"],
+        listed["extraction_strict_labels"],
+    ) == (None, ["OSOBA"], True)
+    detail = client.get(f"/spaces/{space}/articles/{listed['id']}", headers=alice.headers).json()
+    assert (detail["extraction_labels"], detail["extraction_strict_labels"]) == (["OSOBA"], True)
+
+
+def test_preset_no_longer_in_the_code_means_no_extra_rules(client, alice, space, llm, uploaded):
+    cypher("MATCH (s:Space {id: $s}) SET s.extraction_preset = 'gone'", s=space)
+    settings = client.get(f"/spaces/{space}/extraction-settings", headers=alice.headers).json()
+    assert settings["preset"] is None
+
+    run(uploaded())
+    assert llm.calls[0]["rules"] is None
+    [listed] = client.get(f"/spaces/{space}/articles", headers=alice.headers).json()
+    assert listed["extraction_preset"] is None
 
 
 def test_evidence_becomes_spans_of_the_cited_sentence(space, llm, uploaded):
@@ -187,3 +252,117 @@ def test_empty_graph_from_llm_finishes_the_article_with_nothing(space, llm, uplo
     assert (result["status"], result["nodes_count"], result["edges_count"]) == ("ok", 0, 0)
     assert article_status(task["article_id"]) == "ok"
     assert entities(space) == []
+
+
+class Retried(Exception):
+    pass
+
+
+class FakeTask:
+    soft_time_limit = 600
+
+    def __init__(self, retries: int = 0) -> None:
+        self.request = SimpleNamespace(retries=retries)
+
+    def retry(self, **kwargs):
+        self.retry_kwargs = kwargs
+        return Retried()
+
+
+@pytest.fixture
+def limit(monkeypatch):
+    """Whether the custom model is local, in place of the saved provider's switch."""
+    value = {"local": True}
+    monkeypatch.setattr("tasks.extract_task.custom_provider_is_local", lambda pid: value["local"])
+    return value
+
+
+def slot():
+    return redis.from_url(REDIS_URL).lock(_SLOT_KEY.format(provider_id="p1"), timeout=60)
+
+
+def run_custom(task: dict, fake_task=None):
+    _extract(fake_task, task["job_id"], task["article_id"], "Artykuł", "custom:p1", task["token"])
+
+
+def queued_at(article_id: str):
+    return cypher("MATCH (a:Article {id: $id}) RETURN a.queued_at AS t", id=article_id)[0]["t"]
+
+
+def test_busy_model_sends_the_article_back_untouched(space, llm, uploaded, limit):
+    task, taken, fake_task = uploaded(), slot(), FakeTask(retries=1)
+    assert taken.acquire(blocking=False)
+    before = queued_at(task["article_id"])
+    with pytest.raises(Retried):
+        run_custom(task, fake_task)
+    assert llm.calls == [] and fake_task.retry_kwargs["countdown"] > 0
+    # Not started and not written to: waiting costs only a read and a Redis call.
+    assert article_status(task["article_id"]) == "pending"
+    assert queued_at(task["article_id"]) == before
+
+    taken.release()
+    run_custom(task)
+    assert article_status(task["article_id"]) == "ok"
+
+
+def test_long_wait_keeps_the_article_from_counting_as_stalled(space, llm, uploaded, limit):
+    task, taken = uploaded(), slot()
+    assert taken.acquire(blocking=False)
+    cypher(
+        "MATCH (a:Article {id: $id}) SET a.queued_at = datetime() - duration({minutes: 14})",
+        id=task["article_id"],
+    )
+    before = queued_at(task["article_id"])
+    with pytest.raises(Retried):
+        run_custom(task, FakeTask(retries=30))
+    assert queued_at(task["article_id"]) > before
+    taken.release()
+
+
+def test_cloud_model_is_not_limited_to_one_article(space, llm, uploaded, limit):
+    limit["local"] = False
+    taken = slot()
+    assert taken.acquire(blocking=False)
+    task = uploaded()
+    run_custom(task)
+    assert article_status(task["article_id"]) == "ok"
+    taken.release()
+
+
+def test_slot_is_free_again_while_the_graph_is_written(space, llm, uploaded, limit, monkeypatch):
+    from db.json_validator import validate_graph_json
+
+    free = []
+
+    def validate_after_model(raw):
+        free.append(slot().acquire(blocking=False))
+        return validate_graph_json(raw)
+
+    monkeypatch.setattr("tasks.extract_task.validate_graph_json", validate_after_model)
+    task = uploaded()
+    run_custom(task)
+    assert free == [True] and article_status(task["article_id"]) == "ok"
+
+
+def test_slot_is_freed_when_the_model_fails(space, llm, uploaded, limit):
+    llm.graph = {"nodes": "zepsute"}
+    task = uploaded()
+    run_custom(task)
+    assert article_status(task["article_id"]) == "error"
+    assert slot().acquire(blocking=False)
+
+
+def test_revoked_tasks_outlive_a_worker_restart(monkeypatch):
+    from celery.worker import state as worker_state
+
+    from tasks import extract_task
+
+    sent = []
+    monkeypatch.setattr(extract_task.celery_app.control, "revoke", sent.append)
+    extract_task.drop_queued(["t-1", "t-2"])
+    assert sent == [["t-1", "t-2"]]
+
+    worker_state.revoked.clear()
+    extract_task.load_revoked()
+    assert {"t-1", "t-2"} <= set(worker_state.revoked)
+    worker_state.revoked.clear()

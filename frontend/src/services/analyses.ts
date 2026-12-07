@@ -6,14 +6,16 @@ import type {
   CanvasSaved,
   CommonResult,
   EntityPage,
+  LocalEdge,
   PathResult,
-  PlacedId,
+  PlacedChange,
   RelationGroup,
   SourceArticle,
   Subgraph,
   Viewport,
 } from '../types/analysis'
-import type { ExpansionResponse } from '../types'
+import type { ExpansionResponse, LoadedNode } from '../types'
+import type { PatternFromText, QueryBody, QueryResult, SpaceSchema } from '../types/query'
 import { API_URL, readError, spaceUrl } from './api'
 
 /** Thrown when another tab saved the analysis first; the editor reloads it. */
@@ -46,7 +48,7 @@ export const fetchAnalysis = (spaceId: string, id: string) =>
 
 export const createAnalysis = (
   spaceId: string,
-  body: { name: string; entities: PlacedId[]; article_ids: string[] }
+  body: { name: string; entities: PlacedChange[]; article_ids: string[] }
 ) => request<Analysis>(analysesUrl(spaceId), json('POST', body))
 
 export const updateAnalysis = (
@@ -75,13 +77,23 @@ export const fetchNeighbours = (spaceId: string, nodeId: string, limit = 500) =>
     `${graphUrl(spaceId)}/nodes/${encodeURIComponent(nodeId)}/neighbours?limit=${limit}`
   )
 
+export const fetchCoMentions = (spaceId: string, nodeId: string) =>
+  request<LoadedNode[]>(`${graphUrl(spaceId)}/nodes/${encodeURIComponent(nodeId)}/co-mentions`)
+
 export const fetchCommon = (spaceId: string, ids: string[], label?: string) =>
   request<CommonResult>(`${graphUrl(spaceId)}/common`, json('POST', { ids, label, limit: 200 }))
 
-export const fetchPaths = (spaceId: string, sourceId: string, targetId: string, k = 3) =>
+/** `view` is the graph as an analysis shows it: relations it hid and its own. */
+export const fetchPaths = (
+  spaceId: string,
+  sourceId: string,
+  targetId: string,
+  view: { hidden: string[]; extra: LocalEdge[] } = { hidden: [], extra: [] },
+  k = 3
+) =>
   request<PathResult>(
     `${graphUrl(spaceId)}/paths`,
-    json('POST', { source_id: sourceId, target_id: targetId, k })
+    json('POST', { source_id: sourceId, target_id: targetId, k, ...view })
   )
 
 export const fetchEntitiesOfType = (spaceId: string, label: string, limit = 200) =>
@@ -94,3 +106,12 @@ export const fetchSources = (spaceId: string, ids: string[]) =>
 
 export const reorderAnalyses = (analysisIds: string[]) =>
   request<void>(`${API_URL}/analyses/order`, json('PUT', { analysis_ids: analysisIds }))
+
+export const fetchSpaceSchema = (spaceId: string) =>
+  request<SpaceSchema>(`${graphUrl(spaceId)}/schema`)
+
+export const runQuery = (spaceId: string, body: QueryBody) =>
+  request<QueryResult>(`${graphUrl(spaceId)}/query`, json('POST', body))
+
+export const drawFromText = (spaceId: string, text: string, provider: string) =>
+  request<PatternFromText>(`${graphUrl(spaceId)}/query/from-text`, json('POST', { text, provider }))

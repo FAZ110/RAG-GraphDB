@@ -1,6 +1,16 @@
+import re
+
 from pydantic import BaseModel, field_validator, model_validator
 
+from db.alias_words import is_name
+from services.dedup import normalize_name
+
 ENTITY_TYPES = {"OSOBA", "ORGANIZACJA", "MIEJSCE", "WYDARZENIE", "PRODUKT", "POJĘCIE"}
+
+
+def _letters(text: str) -> str:
+    """BUDIMEX_WSCHOD and "Budimex-Wschód" compare equal."""
+    return re.sub(r"[\W_]+", "", normalize_name(text))
 
 
 def _ids_as_list(v) -> list[str]:
@@ -19,6 +29,22 @@ class NodeSchema(BaseModel):
     evidence: list[str] = []
 
     _evidence_as_list = field_validator("evidence", mode="before")(_ids_as_list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def name_from_alias(cls, data):
+        """Small local models sometimes leave the name out but list it among the aliases."""
+        if not isinstance(data, dict) or not isinstance(data.get("properties"), dict):
+            return data
+        props, aliases = data["properties"], data.get("aliases")
+        if isinstance(aliases, str):
+            aliases = [aliases]
+        name = props.get("name")
+        if not (isinstance(name, str) and name.strip()) and isinstance(aliases, list):
+            alias = next((a for a in aliases if isinstance(a, str) and a.strip()), None)
+            if alias:
+                data = {**data, "properties": {**props, "name": alias}}
+        return data
 
     @field_validator("type", mode="before")
     @classmethod
@@ -51,8 +77,17 @@ class NodeSchema(BaseModel):
     def drop_blank_and_own_name(self):
         name = self.properties["name"].strip()
         self.aliases = list(
-            dict.fromkeys(a.strip() for a in self.aliases if a.strip() not in ("", name))
+            dict.fromkeys(
+                a.strip() for a in self.aliases if a.strip() not in ("", name) and is_name(a)
+            )
         )
+        return self
+
+    @model_validator(mode="after")
+    def label_is_a_kind_not_the_name(self):
+        """Models sometimes label an entity with its own name; its type is the nearest kind."""
+        if _letters(self.label) == _letters(self.properties["name"]):
+            self.label = self.type or "POJĘCIE"
         return self
 
 
@@ -71,6 +106,11 @@ class GraphSchema(BaseModel):
     edges: list[EdgeSchema]
 
     @model_validator(mode="after")
+    def drop_denied_relations(self):
+        self.edges = [e for e in self.edges if not e.type.strip().upper().startswith("NIE_")]
+        return self
+
+    @model_validator(mode="after")
     def edges_reference_known_nodes(self):
         ids = {n.id for n in self.nodes}
         for e in self.edges:
@@ -81,3 +121,11 @@ class GraphSchema(BaseModel):
 
 def validate_graph_json(data: dict) -> GraphSchema:
     return GraphSchema.model_validate(data)
+
+
+def only_labels(graph: GraphSchema, labels: list[str]) -> GraphSchema:
+    """Strict labels: nodes labelled outside the list go, and their edges with them."""
+    nodes = [n for n in graph.nodes if n.label in labels]
+    ids = {n.id for n in nodes}
+    edges = [e for e in graph.edges if e.source in ids and e.target in ids]
+    return GraphSchema(nodes=nodes, edges=edges)

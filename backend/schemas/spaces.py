@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -16,16 +16,38 @@ class SpaceUpdate(BaseModel):
     name: SpaceName
 
 
-class ExtractionSettings(BaseModel):
+class ExtractionPreset(BaseModel):
+    key: str
+    name: str
+    description: str
     rules: str
+
+
+class LabelDomain(BaseModel):
+    key: str
+    name: str
     labels: list[str]
 
 
+class ExtractionPrompt(BaseModel):
+    scope: str
+    user: str
+    label_rule: str
+    strict_label_rule: str
+
+
+class ExtractionSettings(BaseModel):
+    preset: str | None
+    labels: list[str]
+    strict_labels: bool
+    presets: list[ExtractionPreset]
+    domains: list[LabelDomain]
+    prompt: ExtractionPrompt
+
+
 class ExtractionSettingsUpdate(BaseModel):
-    rules: (
-        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
-        | None
-    ) = None
+    preset: str | None = None
+    strict_labels: bool = False
     labels: Annotated[list[Identifier], Field(min_length=1, max_length=50)] | None = None
 
 
@@ -43,7 +65,6 @@ class Space(BaseModel):
 
 class ArticleStats(BaseModel):
     total: int
-    # Counts per status: ok, pending, processing, error.
     by_status: dict[str, int]
 
 
@@ -61,3 +82,20 @@ class SpaceStats(BaseModel):
     articles: ArticleStats
     entities: EntityStats
     relationships: int
+
+
+class PulseDay(BaseModel):
+    day: date
+    articles: int
+    analyses: int
+    entities: int
+
+
+class SpacePulse(BaseModel):
+    articles: int
+    entities: int
+    analyses: int
+    new_articles: int
+    new_entities: int
+    edited_analyses: int
+    activity: list[PulseDay]

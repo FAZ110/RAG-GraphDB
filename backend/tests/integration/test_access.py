@@ -5,10 +5,10 @@ from tests.integration.conftest import cypher
 
 API_KEY = "sk-supersecret-123456"
 
-# Every route under someone else's space must answer like a missing one.
 FOREIGN = [
     ("GET", "/spaces/{s}", None),
     ("GET", "/spaces/{s}/stats", None),
+    ("GET", "/spaces/{s}/pulse", None),
     ("PATCH", "/spaces/{s}", {"name": "Przejęta"}),
     ("DELETE", "/spaces/{s}", None),
     ("GET", "/spaces/{s}/articles", None),
@@ -29,13 +29,12 @@ FOREIGN = [
     ("GET", "/spaces/{s}/batches/latest", None),
     ("POST", "/spaces/{s}/batches/{j}/cancel", None),
     ("GET", "/spaces/{s}/extraction-settings", None),
-    ("PUT", "/spaces/{s}/extraction-settings", {"rules": "Przejęte"}),
+    ("PUT", "/spaces/{s}/extraction-settings", {"preset": "people"}),
 ]
 
 
 @pytest.fixture
 def world(client, alice, space, queued) -> dict:
-    """Alice's space with one article, node, analysis, custom model and job."""
     h = alice.headers
     upload = {"articles": [{"title": "T", "content": "Jan Kowalski mieszka w Warszawie."}]}
     r = client.post(f"/spaces/{space}/articles", json=upload, headers=h)
@@ -82,7 +81,6 @@ def fill(value, ids: dict):
 )
 def test_foreign_space_looks_missing(client, world, bob, method, path, body):
     r = client.request(method, fill(path, world), json=fill(body, world), headers=bob.headers)
-    # The ownership check's own answer, not a 404 of a route that does not exist.
     assert (r.status_code, r.json()["detail"]) == (404, "Space not found"), r.text
 
 
@@ -96,7 +94,7 @@ def test_foreign_space_untouched_after_attempts(client, world, alice, bob):
     assert client.get(f"/spaces/{s}/analyses/{world['an']}", headers=h).json()["name"] == (
         "Nowa analiza"
     )
-    assert client.get(f"/spaces/{s}/extraction-settings", headers=h).json()["rules"] != "Przejęte"
+    assert client.get(f"/spaces/{s}/extraction-settings", headers=h).json()["preset"] is None
 
 
 def test_lists_show_only_own_data(client, world, bob):
@@ -114,7 +112,6 @@ def test_lists_show_only_own_data(client, world, bob):
 
 
 def test_owner_sees_own_data_in_lists(client, world, alice):
-    # Positive control for the test above: the same queries do find Alice's data.
     assert len(client.get("/batches/running", headers=alice.headers).json()) == 1
     hits = client.get("/search?q=Jan", headers=alice.headers).json()
     assert [e["name"] for e in hits["entities"]] == ["Jan Kowalski"]

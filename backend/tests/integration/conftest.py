@@ -139,8 +139,10 @@ class FakeLLM:
         # Runs while the "LLM" works, to change the article mid-extraction.
         self.during = None
 
-    def generate_graph_json(self, title, content, rules=None, labels=None) -> dict:
-        self.calls.append({"title": title, "content": content, "rules": rules, "labels": labels})
+    def generate_graph_json(self, title, content, rules=None, labels=None, strict=False) -> dict:
+        self.calls.append(
+            {"title": title, "content": content, "rules": rules, "labels": labels, "strict": strict}
+        )
         if self.during:
             self.during()
         return copy.deepcopy(self.graph)
@@ -151,7 +153,7 @@ def extract(client, alice, queued, monkeypatch):
     """Upload an article to a space and run the worker on it with `graph` as the LLM's answer;
     returns the article id."""
     llm = FakeLLM({})
-    monkeypatch.setattr("tasks.extract_task.LLMService", lambda provider, owner_id: llm)
+    monkeypatch.setattr("tasks.extract_task.LLMService", lambda provider, scope: llm)
 
     def run(space: str, text: str, graph: dict, url: str, title: str = "Artykuł", user=None):
         from tasks.extract_task import _run_extraction

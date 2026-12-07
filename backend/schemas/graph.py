@@ -59,8 +59,19 @@ class CommonQuery(BaseModel):
     limit: int = Field(default=50, ge=1, le=500)
 
 
+class PathEdge(BaseModel):
+    """A relation only one analysis has."""
+
+    id: str
+    source: str
+    target: str
+    type: str
+
+
 class PathQuery(BaseModel):
     source_id: str
     target_id: str
     k: int = Field(default=1, ge=1, le=5)
-    max_length: int = Field(default=6, ge=1, le=10)
+    # The graph as an analysis shows it: relations it hid, by "source|type|target", and its own.
+    hidden: list[str] = Field(default=[], max_length=10_000)
+    extra: list[PathEdge] = Field(default=[], max_length=10_000)

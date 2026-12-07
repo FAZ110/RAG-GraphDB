@@ -3,14 +3,14 @@ import type { CSSProperties } from 'react'
 import { XIcon } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Link } from 'react-router-dom'
+import { toast } from 'sonner'
 import { Button, ErrorNote, IconButton, Modal } from '@/components/deck'
 import { PENCIL, inkFor } from '@/design/inks'
 import { slideFromEnd } from '@/design/motion'
 import { useAddArticles } from '@/hooks/useBatches'
 import { useSpaceArticles, useSpaces } from '@/hooks/useSpaces'
-import { useAuth } from '@/components/auth/authContext'
-import { useCustomProviders } from '@/hooks/useSettings'
-import { customProvider, DEFAULT_PROVIDER } from '@/lib/providers'
+import { useDefaultProvider } from '@/hooks/useDefaultProvider'
+import { DEFAULT_PROVIDER } from '@/lib/providers'
 import type { Provider } from '@/lib/providers'
 import { cn } from '@/lib/utils'
 import { SpaceSelect } from '../choice/SpaceSelect'
@@ -50,12 +50,9 @@ export function AddArticlesModal({
   const [chosen, setChosen] = useState<string | null>(null)
   const space = spaces.data && pickSpace(spaces.data, chosen ?? initialSpaceId ?? null)
   const ink = space ? inkFor(space.id) : PENCIL
-  const { user } = useAuth()
-  const firstCustom = useCustomProviders().data?.[0]
+  const fallback = useDefaultProvider()
   const [picked, setProvider] = useState<Provider | null>(null)
-  const provider =
-    picked ??
-    (user.server_models || !firstCustom ? DEFAULT_PROVIDER : customProvider(firstCustom.id))
+  const provider = picked ?? fallback ?? DEFAULT_PROVIDER
   const [settingsOpen, setSettingsOpen] = useState(false)
   const add = useAddArticles()
 
@@ -70,9 +67,17 @@ export function AddArticlesModal({
 
   const submit = () => {
     if (!space || ready.length === 0) return
+    const count = `${ready.length} ${pluralForm(ready.length, ARTICLE_FORMS)}`
+    const pending = toast.loading(`Wgrywam ${count}…`)
     add.mutate(
       { spaceId: space.id, articles: ready.map(toRequest), provider },
-      { onSuccess: (batchId) => onAdded(space.id, batchId) }
+      {
+        onSuccess: (batchId) => {
+          toast.success(`Wgrano ${count} do „${space.name}”, trwa ekstrakcja`, { id: pending })
+          onAdded(space.id, batchId)
+        },
+        onError: () => toast.dismiss(pending),
+      }
     )
   }
 

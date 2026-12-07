@@ -5,6 +5,7 @@ import type { Ref } from 'react'
 import type { PlacedId, Point, Viewport } from '@/types/analysis'
 import { arrange, planGhosts } from './arrange'
 import { basicTidy } from './basicTidy'
+import { keepTidy } from './keepTidy'
 import { tidy } from './tidy'
 import { canvasStyle, sizeFor } from './canvasStyle'
 import { inkColors } from './inkColors'
@@ -25,6 +26,8 @@ interface Props {
   initialViewport?: Viewport | null
   onSelect: (ids: string[]) => void
   onGhostClick: (id: string) => void
+  /** A relation clicked; null when the click lands on empty canvas. */
+  onEdgeClick?: (id: string | null) => void
   onHover: (id: string | null) => void
   onMove: (moves: PlacedId[]) => void
   onViewport?: (viewport: Viewport) => void
@@ -53,8 +56,8 @@ function nodeData(node: CanvasNode) {
     id: node.id,
     name: node.name,
     degree: node.degree,
-    size: sizeFor(node.degree),
-    ...inkColors(node.label),
+    size: node.size ?? sizeFor(node.degree),
+    ...(node.color ? { color: node.color, field: node.color } : inkColors(node.label)),
   }
 }
 
@@ -66,6 +69,7 @@ export function GraphCanvas({
   initialViewport,
   onSelect,
   onGhostClick,
+  onEdgeClick,
   onHover,
   onMove,
   onViewport,
@@ -83,6 +87,7 @@ export function GraphCanvas({
     if (!sameSet(ids, selected)) onSelect(ids)
   })
   const emitGhost = useEffectEvent((id: string) => onGhostClick(id))
+  const emitEdge = useEffectEvent((id: string | null) => onEdgeClick?.(id))
   const emitHover = useEffectEvent((id: string | null) => onHover(id))
   const emitMove = useEffectEvent((moves: PlacedId[]) => onMove(moves))
   const emitViewport = useEffectEvent((v: Viewport) => onViewport?.(v))
@@ -125,6 +130,10 @@ export function GraphCanvas({
 
     cy.on('select unselect', 'node', schedule)
     cy.on('tap', 'node.ghost', (e) => emitGhost(e.target.id()))
+    cy.on('tap', 'edge:not(.ghost)', (e) => emitEdge(e.target.id()))
+    cy.on('tap', (e) => {
+      if (e.target === cy) emitEdge(null)
+    })
     cy.on('mouseover', 'node', (e) => emitHover(e.target.id()))
     cy.on('mouseout', 'node', () => emitHover(null))
     // A dragged node's edges straighten while it moves and are routed again where it lands.
@@ -170,13 +179,17 @@ export function GraphCanvas({
             group: 'nodes',
             data: nodeData(node),
             position: { x: node.x, y: node.y },
-            classes: node.ghost ? 'ghost' : '',
+            classes: [node.ghost ? 'ghost' : node.ring ? 'ring' : '', node.local ? 'local' : '']
+              .filter(Boolean)
+              .join(' '),
             selectable: !node.ghost,
             grabbable: !node.ghost,
           })
           continue
         }
         el.data(nodeData(node))
+        el.toggleClass('ring', Boolean(node.ring))
+        el.toggleClass('local', Boolean(node.local))
         if (el.hasClass('ghost') !== Boolean(node.ghost)) {
           el.toggleClass('ghost', node.ghost)
           if (node.ghost) el.unselectify().ungrabify()
@@ -196,10 +209,15 @@ export function GraphCanvas({
           added.push({
             group: 'edges',
             data: { ...edge, name: relationName(edge.type) },
-            classes: edge.ghost ? 'ghost' : '',
+            classes: [edge.ghost ? 'ghost' : '', edge.local ? 'local' : '']
+              .filter(Boolean)
+              .join(' '),
           })
         } else {
+          // A local relation keeps its id when its type changes.
+          el.data({ ...edge, name: relationName(edge.type) })
           el.toggleClass('ghost', Boolean(edge.ghost))
+          el.toggleClass('local', Boolean(edge.local))
         }
       }
     })
@@ -307,9 +325,15 @@ export function GraphCanvas({
       reroute.current()
       return moves
     },
-    tidy: async (way = 'refined') => {
+    tidy: async (way = 'keep', only) => {
       const cy = cyRef.current!
-      const moves = await (way === 'basic' ? basicTidy(cy) : tidy(cy))
+      const moves = await (only
+        ? tidy(cy, only)
+        : way === 'keep'
+          ? keepTidy(cy)
+          : way === 'basic'
+            ? basicTidy(cy)
+            : tidy(cy))
       reroute.current()
       return moves
     },

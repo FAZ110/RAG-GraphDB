@@ -1,7 +1,3 @@
-/* Raw values on :root so a dark theme only has to redefine them; `@theme inline` keeps the
-   utilities reading the variables. Reference these raw names from CSS and JS, since Tailwind
-   may leave out the --color-* ones. */
-
 :root {
   --page: #f9fafb;
   --surface: #ffffff;
@@ -38,7 +34,6 @@
   --deck-offset-lg: 6px;
   --deck-press: 3px;
 
-  /* The springs come from src/design/motion; this is the moment a press goes down. */
   --motion-press: 60ms;
 
   --pastel-sky: #dce8f4;
@@ -46,6 +41,8 @@
   --pastel-sand: #f4ead8;
   --pastel-rose: #f3e1e7;
   --pastel-sage: #dfecdf;
+
+  --figure-on-inverse: #f2cd85;
 
   --ink-cherry: #8c3843;
   --ink-cherry-field: #f8eded;

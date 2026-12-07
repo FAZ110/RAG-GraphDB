@@ -1,5 +1,5 @@
 // name: top_nodes
-// Degree counts links to other entities only, not the MENTIONS from articles.
+// scope: space
 MATCH (n:Entity {space_id: $space_id})
 WITH n, COUNT { (n)--(:Entity) } AS degree
 ORDER BY degree DESC, n.id
@@ -7,25 +7,29 @@ LIMIT $limit
 RETURN n.id AS id, n.label AS label, properties(n) AS props, degree
 
 // name: edges_between
+// scope: space
 MATCH (a:Entity {space_id: $space_id})-[r]->(b:Entity)
 WHERE a.id IN $ids AND b.id IN $ids
 RETURN elementId(r) AS edge_id, a.id AS edge_source, b.id AS edge_target, type(r) AS edge_type
 
 // name: nodes_by_id
+// scope: space
 MATCH (n:Entity {space_id: $space_id})
 WHERE n.id IN $ids
 RETURN n.id AS id, n.label AS label, properties(n) AS props, COUNT { (n)--(:Entity) } AS degree
 
 // name: count_nodes
+// scope: space
 MATCH (n:Entity {space_id: $space_id})
 RETURN count(n) AS total
 
 // name: node
+// scope: space
 MATCH (n:Entity {space_id: $space_id, id: $node_id})
 RETURN n.id AS id, n.label AS label, properties(n) AS props, COUNT { (n)--(:Entity) } AS degree
 
 // name: neighbours
-// Optionally only one group of them: one relationship type, direction or entity type.
+// scope: space
 MATCH (n:Entity {space_id: $space_id, id: $node_id})-[r]-(m:Entity)
 WHERE ($type IS NULL OR type(r) = $type)
   AND ($label IS NULL OR m.label = $label)
@@ -43,8 +47,7 @@ RETURN m.id AS id,
        endNode(r).id AS edge_target
 
 // name: search
-// The vector index cannot filter by space, so it is asked for more neighbours than
-// needed and those from other spaces are dropped.
+// scope: space
 CALL db.index.vector.queryNodes('entity_embeddings', $search_k, $vec)
 YIELD node, score
 WHERE node.space_id = $space_id
@@ -53,7 +56,7 @@ ORDER BY score DESC
 LIMIT $top_k
 
 // name: search_all
-// The index cannot filter, so it is asked for more than top_k and other owners' hits dropped.
+// scope: owner
 CALL db.index.vector.queryNodes('entity_embeddings', $search_k, $vec)
 YIELD node, score
 MATCH (s:Space {id: node.space_id, owner_id: $owner_id})
@@ -67,15 +70,18 @@ ORDER BY score DESC
 LIMIT $top_k
 
 // name: node_sources
-MATCH (a:Article)-[m:MENTIONS]->(:Entity {space_id: $space_id, id: $node_id})
-WITH a, [s IN coalesce(m.spans, []) | [x IN split(s, ':') | toInteger(x)]] AS spans
+// scope: space
+MATCH (a:Article)-[m:MENTIONS]->(e:Entity {space_id: $space_id, id: $node_id})
+WITH a, e, [s IN coalesce(m.spans, []) | [x IN split(s, ':') | toInteger(x)]] AS spans
 RETURN a.id AS article_id,
        a.title AS title,
        a.content AS content,
-       spans
+       spans,
+       {name: e.name, type: e.type, aliases: coalesce(e.aliases, [])} AS entity
 ORDER BY a.created_at DESC
 
 // name: edge_sources
+// scope: space
 MATCH (s:Entity {space_id: $space_id})-[r]->(:Entity)
 WHERE elementId(r) = $edge_id
 UNWIND r.article_ids AS article_id
@@ -89,7 +95,7 @@ RETURN a.id AS article_id,
 ORDER BY a.created_at DESC
 
 // name: nearest_entities
-// Nearest entities of the space to a vector; names are compared in Python.
+// scope: space
 CALL db.index.vector.queryNodes('entity_embeddings', $search_k, $vec)
 YIELD node, score
 WHERE node.space_id = $space_id
@@ -102,8 +108,7 @@ ORDER BY score DESC
 LIMIT $search_top
 
 // name: duplicate_suggestions
-// A pair whose entity was since merged, renamed or deleted no longer matches and is skipped.
-// The thresholds apply again here, so suggestions saved under looser ones drop out.
+// scope: space
 MATCH (s:DuplicateSuggestion {space_id: $space_id, rejected: false})
 WHERE s.score >= $score_min AND (s.lexical >= $lexical_min OR s.score >= $any_name_min)
 MATCH (a:Entity {space_id: $space_id, label: s.a_label, name: s.a_name})
@@ -116,19 +121,55 @@ RETURN s.id AS id,
 ORDER BY s.score DESC
 
 // name: overview_nodes
+// scope: space
 MATCH (n:Entity {space_id: $space_id})
 WITH n, COUNT { (n)--(:Entity) } AS degree
 ORDER BY degree DESC, n.id
 LIMIT $limit
 RETURN n.id AS id, coalesce(n.name, '') AS name, n.label AS label, degree
 
-// name: space_edges
-MATCH (a:Entity {space_id: $space_id})-[r]->(b:Entity)
-RETURN elementId(r) AS edge_id, a.id AS edge_source, b.id AS edge_target, type(r) AS edge_type
-
 // name: fresh_nodes
+// scope: space
 MATCH (n:Entity {space_id: $space_id})
 WHERE n.created_at IS NOT NULL
 RETURN n.id AS id, coalesce(n.name, '') AS name, n.label AS label
 ORDER BY n.created_at DESC
 LIMIT $limit
+
+// name: schema_labels
+// scope: space
+MATCH (n:Entity {space_id: $space_id})
+RETURN n.label AS label, count(*) AS count
+ORDER BY count DESC, label
+
+// name: schema_relations
+// scope: space
+MATCH (a:Entity {space_id: $space_id})-[r]->(b:Entity)
+RETURN a.label AS source, type(r) AS type, b.label AS target, count(*) AS count
+ORDER BY count DESC, type
+
+// name: entities_named
+// scope: space
+UNWIND $names AS wanted
+MATCH (e:Entity {space_id: $space_id})
+WHERE toLower(e.name) = toLower(wanted)
+   OR any(alias IN coalesce(e.aliases, []) WHERE toLower(alias) = toLower(wanted))
+RETURN wanted, e.id AS id, COUNT { (e)--(:Entity) } AS degree
+ORDER BY wanted, degree DESC
+
+// name: entities_starting
+// scope: space
+MATCH (e:Entity {space_id: $space_id})
+WHERE toLower(left(e.name, 3)) IN $prefixes
+   OR any(alias IN coalesce(e.aliases, []) WHERE toLower(left(alias, 3)) IN $prefixes)
+RETURN e.id AS id, e.name AS name, e.label AS label, coalesce(e.aliases, []) AS aliases,
+       COUNT { (e)--(:Entity) } AS degree
+ORDER BY degree DESC
+LIMIT $limit
+
+// name: entity_links
+// scope: space
+UNWIND $ids AS id
+MATCH (e:Entity {space_id: $space_id, id: id})-[r]-(o:Entity)
+RETURN id, type(r) AS type, startNode(r) = e AS out, o.label AS label, count(*) AS count
+ORDER BY id, count DESC, type

@@ -30,6 +30,12 @@ def test_to_spans_ignores_bad_ids_and_dedupes():
 
 
 def test_to_spans_counts_utf16_units():
-    # The emoji is one Python character but two UTF-16 units, as the browser counts them.
     text = "😀 Ala. Kot."
     assert to_spans(["S1"], text, split_sentences(text)) == ["0:7"]
+
+
+def test_split_sentences_cuts_run_on_lists():
+    text = "Żółte kartki: " + ", ".join(f"Zawodnik {i}" for i in range(60)) + "."
+    pieces = split_sentences(text)
+    assert len(pieces) > 1 and all(e - s <= 240 for s, e in pieces)
+    assert text[pieces[0][0] : pieces[-1][1]] == text

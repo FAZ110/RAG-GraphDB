@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
+from schemas.graph import Identifier, Text
 from schemas.spaces import LabelCount
 
 AnalysisName = Annotated[
@@ -13,10 +14,59 @@ _MAX_ENTITIES = 2000
 _MAX_ARTICLES = 500
 
 
+# Entities and relations made in an analysis live only there; their ids say so.
+LOCAL_PREFIX = "local:"
+
+
+class LocalFields(BaseModel):
+    name: Text
+    label: Identifier
+    description: str | None = None
+    aliases: list[Text] = []
+
+
+class Overrides(BaseModel):
+    """Fields of a graph entity changed in one analysis; only the fields sent are overridden."""
+
+    name: Text | None = None
+    label: Identifier | None = None
+    description: str | None = None
+    aliases: list[Text] | None = None
+
+    @model_validator(mode="after")
+    def _only_description_empties(self):
+        # Overridden to null, these would leave the analysis without a name or type to show.
+        for field in ("name", "label", "aliases"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"'{field}' cannot be overridden to empty")
+        return self
+
+
 class PlacedEntity(BaseModel):
     id: str
     x: float
     y: float
+    # A local entity's fields, sent whole; a graph entity's overrides, sent whole (`{}` drops them).
+    local: LocalFields | None = None
+    overrides: Overrides | None = None
+
+    @model_validator(mode="after")
+    def _fits_its_kind(self):
+        is_local = self.id.startswith(LOCAL_PREFIX)
+        if self.local is not None and not is_local:
+            raise ValueError("Only a local entity has local fields")
+        if self.local is None and is_local:
+            raise ValueError("A local entity is sent with its fields")
+        if self.overrides is not None and is_local:
+            raise ValueError("A local entity is changed through its fields, not overrides")
+        return self
+
+
+class LocalEdge(BaseModel):
+    id: Annotated[str, StringConstraints(pattern=f"^{LOCAL_PREFIX}")]
+    source: str
+    target: str
+    type: Identifier
 
 
 def _unique(entities: list[PlacedEntity]) -> list[PlacedEntity]:
@@ -58,6 +108,11 @@ class CanvasChanges(BaseModel):
     remove: EntityIds = []
     cite: ArticleIds = []
     uncite: ArticleIds = []
+    edges_add: Annotated[list[LocalEdge], Field(max_length=_MAX_ENTITIES)] = []
+    edges_remove: EntityIds = []
+    # Graph relations by "source|type|target", left off this analysis or brought back.
+    hide: EntityIds = []
+    unhide: EntityIds = []
 
 
 class CanvasSaved(BaseModel):
@@ -88,6 +143,10 @@ class CanvasEntity(BaseModel):
     properties: dict[str, Any]
     x: float
     y: float
+    overridden: list[str] = []
+    # What the graph has for the overridden fields.
+    original: dict[str, Any] = {}
+    local: bool = False
 
 
 class Edge(BaseModel):
@@ -95,6 +154,7 @@ class Edge(BaseModel):
     source: str
     target: str
     type: str
+    local: bool = False
 
 
 class Analysis(AnalysisSummary):
@@ -103,6 +163,7 @@ class Analysis(AnalysisSummary):
     entities: list[CanvasEntity]
     edges: list[Edge]
     article_ids: list[str]
+    hidden_edges: list[str]
 
 
 class AnalysisOrder(BaseModel):

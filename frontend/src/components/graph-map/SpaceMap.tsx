@@ -4,10 +4,19 @@ import {
   PlusIcon,
   SquareDashedMousePointerIcon,
   Wand2Icon,
+  WaypointsIcon,
   XIcon,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Link, useNavigate } from 'react-router-dom'
@@ -20,6 +29,8 @@ import { SearchBrowser } from '@/components/Analysis/dock/SearchBrowser'
 import { useDockSearch } from '@/components/Analysis/dock/useDockSearch'
 import type { SearchHit } from '@/components/Analysis/dock/searchResults'
 import { LayersPanel } from '@/components/Analysis/panels/LayersPanel'
+import { QueryHost } from '@/components/Analysis/query/QueryHost'
+import type { QueryAnswer, QueryHostHandle } from '@/components/Analysis/query/QueryHost'
 import { useEditorKeys } from '@/components/Analysis/useEditorKeys'
 import { relationName } from '@/components/canvas/relationName'
 import type { Insets } from '@/components/canvas/types'
@@ -31,6 +42,7 @@ import { ENTITY_FORMS, pluralForm } from '@/components/Spaces/spaceText'
 import { WindowLayer } from '@/components/workspace/WindowLayer'
 import { inkFor, inkTint } from '@/design/inks'
 import { staggerDelay } from '@/design/motion'
+import { downloadGraphml } from '@/lib/graphml'
 import { cn } from '@/lib/utils'
 import { fetchArticle, fetchNeighbours } from '@/services/api'
 import type { OverviewResponse, Space } from '@/types'
@@ -43,12 +55,12 @@ import { MapPickBar } from './MapPickBar'
 import { StatsPanel } from './stats/StatsPanel'
 import type { ColorBy, MapHandle, PickKind } from './types'
 import { mergeChunk } from './overviewEdits'
+import { answerOnMap } from './queryAnswer'
 import { overviewKey, useGraphOverview } from './useGraphOverview'
 import { useMapEdits } from './useMapEdits'
 
 const NONE: ReadonlySet<string> = new Set()
 const REVEAL_NEIGHBOURS = 50
-// shortcut: a bigger fragment is cut to this many, raise it once the analysis canvas copes with more.
 const MAX_FRAGMENT = 300
 
 const without = (set: ReadonlySet<string>, item: string | undefined) => {
@@ -62,9 +74,12 @@ interface Props {
   space: Space
   spaces: Space[]
   focus: string | null
+  ask: boolean
+  onAsked: () => void
+  reviewDuplicates?: boolean
 }
 
-export function SpaceMap({ space, spaces, focus }: Props) {
+export function SpaceMap({ space, spaces, focus, ask, onAsked, reviewDuplicates }: Props) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const overview = useGraphOverview(space.id)
@@ -95,8 +110,10 @@ export function SpaceMap({ space, spaces, focus }: Props) {
   const [creating, setCreating] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [boxing, setBoxing] = useState(false)
+  const queryHost = useRef<QueryHostHandle>(null)
+  const [queryOpen, setQueryOpen] = useState(false)
   const edits = useMapEdits(space.id)
-  const duplicates = useDuplicates(space.id)
+  const duplicates = useDuplicates(space.id, reviewDuplicates)
 
   const kindOf = useMemo(() => new Map(data?.nodes.map((n) => [n.id, n.label])), [data])
   const relations = useMemo(() => {
@@ -141,13 +158,14 @@ export function SpaceMap({ space, spaces, focus }: Props) {
     setHighlighted(NONE)
     focusSoon(id)
   }
-  // An entity the overview left out is brought in with its neighbours before it is shown.
   const pullIn = (id: string) =>
     fetchNeighbours(space.id, id, REVEAL_NEIGHBOURS)
       .then((chunk) => {
         queryClient.setQueryData<OverviewResponse>(
           overviewKey(space.id),
-          (current) => current && mergeChunk(current, chunk)
+          (current) =>
+            current &&
+            mergeChunk(current, { nodes: [chunk.root, ...chunk.nodes], edges: chunk.edges })
         )
         setHidden((h) => without(h, chunk.root.label))
         show(id)
@@ -265,7 +283,40 @@ export function SpaceMap({ space, spaces, focus }: Props) {
     relations
   )
 
+  const openQuery = () => {
+    const node = selectedId ? data?.nodes.find((n) => n.id === selectedId) : undefined
+    queryHost.current?.toggle(node ? [{ ...node, properties: {} }] : [])
+  }
+  const showAnswer = (answer: QueryAnswer) => {
+    const { ids, focus: first, chunk } = answerOnMap(answer)
+    queryClient.setQueryData<OverviewResponse>(
+      overviewKey(space.id),
+      (current) => current && mergeChunk(current, chunk)
+    )
+    const labels = new Set(chunk.nodes.map((n) => n.label))
+    setHidden((h) => new Set([...h].filter((kind) => !labels.has(kind))))
+    setSelectedId(null)
+    setSelectedEdgeId(null)
+    setHighlighted(ids)
+    if (first) focusSoon(first)
+  }
+  const latestShow = useRef(showAnswer)
+  useLayoutEffect(() => {
+    latestShow.current = showAnswer
+  })
+  const onQueryShow = useCallback((answer: QueryAnswer) => latestShow.current(answer), [])
+  const onQueryArticle = useCallback((id: string) => setArticle({ id, focusId: null }), [])
+  const askNow = useEffectEvent(() => {
+    queryHost.current?.open([])
+    onAsked()
+  })
+  useEffect(() => {
+    if (ask) askNow()
+  }, [ask])
+
   useEditorKeys((key) => {
+    if (queryOpen) return false
+    if (key === 'query') return openQuery()
     if (key === 'search') return search.current?.focus()
     if (key === 'fit') return map.current?.fit()
     if (key === 'tidy') return tidy()
@@ -297,9 +348,22 @@ export function SpaceMap({ space, spaces, focus }: Props) {
             kind={pick.kind}
             from={named(pick.from)}
             to={pick.to ? named(pick.to) : null}
-            edits={edits}
+            pending={pick.kind === 'merge' ? edits.merge.isPending : edits.addEdge.isPending}
+            error={
+              (pick.kind === 'merge' ? edits.merge.error : edits.addEdge.error)?.message ?? null
+            }
+            onConfirm={(type) => {
+              const { from, to } = pick
+              if (!to) return
+              if (pick.kind === 'merge')
+                edits.merge.mutate({ keepId: to, mergeId: from }, { onSuccess: () => endPick(to) })
+              else
+                edits.addEdge.mutate(
+                  { source: from, target: to, type: type! },
+                  { onSuccess: () => endPick(from) }
+                )
+            }}
             onSwap={() => pick.to && setPick({ ...pick, from: pick.to, to: pick.from })}
-            onDone={endPick}
             onCancel={() => endPick()}
           />
         ),
@@ -335,6 +399,11 @@ export function SpaceMap({ space, spaces, focus }: Props) {
         : null
 
   const empty = data && data.nodes.length === 0
+  const exportGraph = ({ nodes, edges, total_nodes }: OverviewResponse) => {
+    downloadGraphml(space.name, nodes, edges)
+    if (total_nodes > nodes.length)
+      toast(`Wyeksportowano ${nodes.length} z ${total_nodes} encji, te widoczne na mapie`)
+  }
   const selectedEdge = data?.edges.find((e) => e.id === selectedEdgeId) ?? null
 
   return createPortal(
@@ -393,6 +462,7 @@ export function SpaceMap({ space, spaces, focus }: Props) {
             onStats={() => setStatsOpen((open) => !open)}
             onZoom={(f) => map.current?.zoomBy(f)}
             onFit={() => map.current?.fit()}
+            onExport={data && !empty ? () => exportGraph(data) : undefined}
           />
         </div>
 
@@ -528,6 +598,15 @@ export function SpaceMap({ space, spaces, focus }: Props) {
             >
               <SquareDashedMousePointerIcon />
             </ToolButton>
+            <ToolButton
+              label="Szukaj po powiązaniach"
+              hotkey="Q"
+              active={queryOpen}
+              unavailable={data?.nodes.length ? undefined : 'Najpierw dodaj encje'}
+              onClick={openQuery}
+            >
+              <WaypointsIcon />
+            </ToolButton>
             {duplicates.suggestions.length > 0 && (
               <Button
                 size="sm"
@@ -585,6 +664,13 @@ export function SpaceMap({ space, spaces, focus }: Props) {
           duplicates.setOpen(false)
           show(id)
         }}
+      />
+      <QueryHost
+        ref={queryHost}
+        spaceId={space.id}
+        onOpenChange={setQueryOpen}
+        onShow={onQueryShow}
+        onOpenArticle={onQueryArticle}
       />
       <ArticlePreview
         spaceId={space.id}

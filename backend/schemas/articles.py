@@ -13,7 +13,6 @@ class ArticleIn(BaseModel):
 class ArticlesUpload(BaseModel):
     articles: list[ArticleIn]
     provider: str = "local"
-    # Re-extract articles even when their text is unchanged since the last run.
     force: bool = False
 
 
@@ -28,6 +27,9 @@ class Article(BaseModel):
     created_at: datetime
     processed_at: datetime | None
     batch_id: str | None = None
+    extraction_preset: str | None = None
+    extraction_labels: list[str] | None = None
+    extraction_strict_labels: bool | None = None
 
 
 Span = tuple[int, int]
@@ -37,7 +39,9 @@ class MentionedEntity(BaseModel):
     id: str
     name: str
     label: str
+    marks: list[Span] = []
     spans: list[Span] = []
+    inferred: list[Span] = []
 
 
 class ArticleRelationship(BaseModel):
@@ -57,9 +61,7 @@ class ArticleDetail(Article):
 
 
 class ArticlesRetry(BaseModel):
-    # All failed articles of the space when left out.
     article_ids: list[str] | None = None
-    # The model each article was last sent to when left out.
     provider: str | None = None
     status: Literal["error", "cancelled"] = "error"
 
@@ -70,5 +72,4 @@ class ArticlesDelete(BaseModel):
 
 class ArticlesDeleted(BaseModel):
     deleted: list[str]
-    # Articles being extracted are kept; ids not in the space are left out of both lists.
     processing: list[str]
