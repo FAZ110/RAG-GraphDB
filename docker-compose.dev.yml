@@ -1,0 +1,14 @@
+# Development only, never on a server: publishes the databases on this computer for npm start.
+# docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait neo4j rabbitmq redis
+services:
+  neo4j:
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+  rabbitmq:
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"

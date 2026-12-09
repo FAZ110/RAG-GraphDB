@@ -1,0 +1,14 @@
+# Writes .env with random passwords, the first admin and the model keys. Run it once:
+# docker compose -f docker-compose.setup.yml run --rm setup
+name: atlas-setup
+
+services:
+  setup:
+    build: ./backend
+    # Rebuilt on every run, so a pulled update of the setup is never skipped.
+    pull_policy: build
+    # Root inside the container only, to write .env into the mounted folder.
+    user: root
+    volumes:
+      - .:/atlas
+    command: python configure.py /atlas/.env

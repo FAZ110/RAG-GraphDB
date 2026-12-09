@@ -32,3 +32,11 @@ async def ensure_dev_accounts(enabled: bool, origins: list[str]) -> None:
             # Never typed: the test accounts sign in without one.
             password_hash = await run_in_threadpool(hash_password, secrets.token_urlsafe(24))
             await create_user(account["email"], password_hash, account["role"], server_models=True)
+
+
+async def ensure_first_admin(email: str, password_hash: str) -> None:
+    """Create the admin named in .env once; an existing account is left as it is."""
+    if not email or not password_hash or await user_with_hash(email):
+        return
+    await create_user(email, password_hash, "admin", server_models=True)
+    log.info("Created the first admin %s", email)

@@ -4,6 +4,7 @@ from typing import Any
 
 from neo4j.exceptions import ConstraintError
 
+from core.config import REGISTRATION_OPEN
 from db.access import gate
 from db.access.queries import load_queries
 from db.access.scopes import SYSTEM, AdminScope
@@ -103,8 +104,9 @@ async def claim_orphans(user_id: str) -> dict:
 
 @translates_neo4j_errors
 async def get_app_settings() -> dict:
-    # Created on first use, so it is a write.
-    [row] = await gate.change(SYSTEM, _QUERIES["app_settings"])
+    # Created on first use, so it is a write; REGISTRATION_OPEN only sets the starting value.
+    params = {"registration_open": REGISTRATION_OPEN}
+    [row] = await gate.change(SYSTEM, _QUERIES["app_settings"], params)
     return dict(row)
 
 

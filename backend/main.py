@@ -18,11 +18,11 @@ from api.jobs import router as jobs_router
 from api.search import router as search_router
 from api.settings import router as settings_router
 from api.spaces import router as spaces_router
-from core.config import API_DOCS, CORS_ORIGINS, DEV_ACCOUNTS
+from core.config import ADMIN_EMAIL, ADMIN_PASSWORD_HASH, API_DOCS, CORS_ORIGINS, DEV_ACCOUNTS
 from db.driver import close_driver
 from db.errors import GraphDatabaseError
 from db.schema import ensure_schema
-from services.auth.bootstrap import ensure_dev_accounts
+from services.auth.bootstrap import ensure_dev_accounts, ensure_first_admin
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _SECURITY_HEADERS = {
@@ -36,6 +36,7 @@ _SECURITY_HEADERS = {
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await ensure_schema()
+    await ensure_first_admin(ADMIN_EMAIL, ADMIN_PASSWORD_HASH)
     await ensure_dev_accounts(DEV_ACCOUNTS, CORS_ORIGINS)
     yield
     await close_driver()
