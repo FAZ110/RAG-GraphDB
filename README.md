@@ -80,9 +80,9 @@ npm test
 
 Runs the backend tests (pytest) against throwaway Neo4j and Redis containers, then the frontend tests (Vitest). Models and the message broker are faked, so no API keys are needed. `npm run test:e2e` runs the Playwright smoke test against a running `npm start` with `DEV_ACCOUNTS=true`.
 
-## About
-
-Atlas is an engineering thesis project at AGH University of Krakow, carried out by Szymon Barczyk and Jan Dyląg. Thesis title: *A Graph Knowledge Base Using Large Language Models*.
+> Atlas is an engineering thesis project at AGH University of Krakow, developed by a team of Szymon Barczyk and Jan Dyląg.
+>
+> **Thesis topic:** Graph knowledge base using large language models
 
 <p align="center">
   <picture>
