@@ -5,10 +5,6 @@
   </picture>
 </p>
 
-> Atlas is an engineering thesis project at AGH University of Krakow, developed by a team of Szymon Barczyk and Jan Dyląg.
->
-> **Thesis topic:** Graph knowledge base using large language models
-
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.12-0f172a?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
   <img src="https://img.shields.io/badge/FastAPI-0f172a?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
@@ -18,6 +14,10 @@
   <img src="https://img.shields.io/badge/React-19-315c92?style=flat-square&logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/TypeScript-315c92?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
 </p>
+
+> Atlas is an engineering thesis project at AGH University of Krakow, developed by a team of Szymon Barczyk and Jan Dyląg.
+>
+> **Thesis topic:** Graph knowledge base using large language models
 
 <p align="justify">
 <b>Atlas</b> reads the articles you upload with a language model, picks out the people, organisations, places and events in them, and links everything into one knowledge graph per space. Explore that graph on a map, lay out analyses on a canvas, ask it questions in plain language, and follow any fact back to the sentence it came from.
