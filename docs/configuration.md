@@ -38,6 +38,7 @@ The database passwords take effect when the data is first created. Changing them
 | `ATLAS_BIND` | `127.0.0.1` | Interface the app listens on. `0.0.0.0` opens it to the network without HTTPS. |
 | `ATLAS_PORT` | `5173` | Port the app listens on. Change `CORS_ORIGINS` to match. |
 | `SESSION_TTL_HOURS` | `168` | How long a sign-in lasts. |
+| `VITE_API_URL` | `/api` | Where the browser sends API requests. Built into the frontend, so not read from `.env`. Change it under the frontend's build `args` in `docker-compose.yml` only when the API runs at another address. |
 
 ## Accounts
 
