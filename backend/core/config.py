@@ -4,8 +4,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USER = os.getenv("NEO4J_USER")
+NEO4J_URI = os.getenv("NEO4J_URI", "bolt://localhost:7687")
+NEO4J_USER = os.getenv("NEO4J_USER", "neo4j")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 # Connections each process may hold; with many API processes Neo4j must accept all of them.
 NEO4J_POOL_SIZE = int(os.getenv("NEO4J_POOL_SIZE", "100"))
@@ -53,8 +53,10 @@ SERVER_LLM_PER_MINUTE = int(os.getenv("SERVER_LLM_PER_MINUTE") or 0) or None
 # Longer than a task can take: its 130 s time limit plus the countdowns of rate-limit retries.
 STALE_PROCESSING_MINUTES = int(os.getenv("STALE_PROCESSING_MINUTES", "15"))
 
-RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672//")
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+# Docker Compose sets both addresses itself; run on this computer, they are built from the passwords.
+_RABBITMQ_AUTH = f"{os.getenv('RABBITMQ_USER', 'atlas')}:{os.getenv('RABBITMQ_PASSWORD', '')}"
+RABBITMQ_URL = os.getenv("RABBITMQ_URL", f"amqp://{_RABBITMQ_AUTH}@localhost:5672//")
+REDIS_URL = os.getenv("REDIS_URL", f"redis://:{os.getenv('REDIS_PASSWORD', '')}@localhost:6379/0")
 
 SESSION_TTL_HOURS = int(os.getenv("SESSION_TTL_HOURS", "168"))
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true").lower() == "true"
@@ -66,7 +68,12 @@ CORS_ORIGINS = [
 API_DOCS = os.getenv("API_DOCS", "false").lower() == "true"
 # Development only: test accounts with sign-in without a password.
 DEV_ACCOUNTS = os.getenv("DEV_ACCOUNTS", "false").lower() == "true"
+# The first admin, created on start when the account does not exist yet; written by configure.py.
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH", "")
+# Whether anyone may sign up, until an admin changes it in the admin panel.
+REGISTRATION_OPEN = os.getenv("REGISTRATION_OPEN", "true").lower() == "true"
 
 
-if not all([NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD]):
-    raise RuntimeError("Environmental variables missing: NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD")
+if not NEO4J_PASSWORD:
+    raise RuntimeError("NEO4J_PASSWORD is missing: run configure.py or fill in .env")
