@@ -5,6 +5,10 @@
   </picture>
 </p>
 
+> Atlas is an engineering thesis project at AGH University of Krakow, developed by a team of Szymon Barczyk and Jan Dyląg.
+>
+> **Thesis topic:** Graph knowledge base using large language models
+
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.12-0f172a?style=flat-square&logo=python&logoColor=white" alt="Python 3.12">
   <img src="https://img.shields.io/badge/FastAPI-0f172a?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI">
@@ -79,10 +83,6 @@ npm test
 ```
 
 Runs the backend tests (pytest) against throwaway Neo4j and Redis containers, then the frontend tests (Vitest). Models and the message broker are faked, so no API keys are needed. `npm run test:e2e` runs the Playwright smoke test against a running `npm start` with `DEV_ACCOUNTS=true`.
-
-> Atlas is an engineering thesis project at AGH University of Krakow, developed by a team of Szymon Barczyk and Jan Dyląg.
->
-> **Thesis topic:** Graph knowledge base using large language models
 
 <p align="center">
   <picture>
