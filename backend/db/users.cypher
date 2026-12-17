@@ -65,7 +65,7 @@ RETURN spaces, count(p) AS providers
 // name: app_settings
 // scope: system
 MERGE (a:AppSettings {id: 'app'})
-ON CREATE SET a.registration_open = true
+ON CREATE SET a.registration_open = $registration_open
 RETURN a.registration_open AS registration_open
 
 // name: set_app_settings

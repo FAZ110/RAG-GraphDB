@@ -59,6 +59,10 @@ import { answerOnMap } from './queryAnswer'
 import { overviewKey, useGraphOverview } from './useGraphOverview'
 import { useMapEdits } from './useMapEdits'
 
+// Gephi sizes nodes in layout units (20 by default) and the map's layout sets neighbours ~12 apart.
+// shortcut: one factor tuned on spaces of 100-500 entities, measure neighbour spacing if a
+// map of another size comes out cramped or sparse.
+const GEPHI_SPREAD = 8
 const NONE: ReadonlySet<string> = new Set()
 const REVEAL_NEIGHBOURS = 50
 const MAX_FRAGMENT = 300
@@ -400,7 +404,17 @@ export function SpaceMap({ space, spaces, focus, ask, onAsked, reviewDuplicates 
 
   const empty = data && data.nodes.length === 0
   const exportGraph = ({ nodes, edges, total_nodes }: OverviewResponse) => {
-    downloadGraphml(space.name, nodes, edges)
+    // Where the map has laid them out; sigma already counts y upwards, as Gephi does.
+    const at = new Map(map.current?.positions(nodes.map((n) => n.id)).map((p) => [p.id, p]))
+    const spot = (id: string) => {
+      const p = at.get(id)
+      return p ? { x: p.x * GEPHI_SPREAD, y: p.y * GEPHI_SPREAD } : {}
+    }
+    downloadGraphml(
+      space.name,
+      nodes.map((n) => ({ ...n, ...spot(n.id) })),
+      edges
+    )
     if (total_nodes > nodes.length)
       toast(`Wyeksportowano ${nodes.length} z ${total_nodes} encji, te widoczne na mapie`)
   }

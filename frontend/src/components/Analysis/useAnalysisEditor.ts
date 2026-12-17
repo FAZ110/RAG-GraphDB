@@ -32,6 +32,7 @@ import {
   isLocal,
   lastLabel,
   linking,
+  fieldsOf,
   loadedDoc,
   LOCAL,
   localAddition,
@@ -331,7 +332,11 @@ export function useAnalysisEditor(
       void (graphIds.length ? fetchSubgraph(spaceId, graphIds) : Promise.resolve({ edges: [] }))
         .then(({ edges }) => {
           // As this analysis shows them: its overrides, its own entities and relations.
-          const nodes = [...doc.entities.values()].map((p) => p.node)
+          // The canvas counts y downwards, Gephi upwards.
+          const nodes = [...doc.entities.values()].map(({ node, x, y }) => {
+            const { description, aliases } = fieldsOf(node)
+            return { ...node, description, aliases, x, y: -y }
+          })
           downloadGraphml(shownName, nodes, shownEdges(doc, edges))
         })
         .catch((error: Error) => toast.error(error.message)),
