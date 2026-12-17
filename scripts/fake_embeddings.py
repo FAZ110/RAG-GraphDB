@@ -1,4 +1,4 @@
-"""Stand-in for OpenAI's /v1/embeddings in E2E runs: same text, same vector, no network.
+"""Stand-in for OpenAI's /v1/embeddings in E2E runs: same words, close vectors, no network.
 
 Run: python scripts/fake_embeddings.py [port]  (vector size from EMBEDDING_DIM, default 1536)
 """
@@ -8,17 +8,28 @@ import json
 import math
 import os
 import random
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIM = int(os.getenv("EMBEDDING_DIM", "1536"))
 
 
+def word_vector(word: str) -> list[float]:
+    rng = random.Random(hashlib.sha256(word.encode()).digest())
+    return [rng.gauss(0, 1) for _ in range(DIM)]
+
+
 def vector(text: str) -> list[float]:
-    rng = random.Random(hashlib.sha256(text.encode()).digest())
-    v = [rng.gauss(0, 1) for _ in range(DIM)]
+    # Sum of per-word vectors: texts sharing words land close, so search by meaning still finds them.
+    words = re.findall(r"\w+", text.lower()) or [""]
+    v = [sum(xs) for xs in zip(*(word_vector(w) for w in words))]
     norm = math.sqrt(sum(x * x for x in v))
     return [x / norm for x in v]
+
+
+def cosine(a: list[float], b: list[float]) -> float:
+    return sum(x * y for x, y in zip(a, b))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -40,5 +51,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    assert vector("a") == vector("a") and abs(sum(x * x for x in vector("a")) - 1) < 1e-9
+    assert vector("a") == vector("a") and abs(cosine(vector("a"), vector("a")) - 1) < 1e-9
+    assert cosine(vector("Jan Kowalski"), vector("OSOBA: Jan Kowalski")) > 0.7
+    assert cosine(vector("Jan Kowalski"), vector("KLUB: Inter")) < 0.2
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8001), Handler).serve_forever()
