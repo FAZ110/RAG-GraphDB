@@ -53,7 +53,7 @@ The app offers three server models, and each one needs its key. Users can also a
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `OPENAI_MODEL` | `gpt-4o-mini` | Model behind the OpenAI option. |
+| `OPENAI_MODEL` | `gpt-6-luna` | Model behind the OpenAI option. |
 | `GROQ_API_KEY` | | Groq, free with limits and the default model in the app. [Get a key](https://console.groq.com/keys). Without it, pick OpenAI in the model selector. |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Model behind the Groq option. |
 | `LLM_BASE_URL` | `http://127.0.0.1:1234/v1` | Any OpenAI-compatible server, shown as "Lokalny", such as LM Studio. From Docker, use `host.docker.internal` for this computer. |

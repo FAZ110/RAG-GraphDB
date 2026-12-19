@@ -79,6 +79,16 @@ def test_server_model_gets_low_temperature():
     assert fake.calls[0]["temperature"] == 0.1
 
 
+def test_openai_model_sends_low_effort_and_no_temperature(monkeypatch):
+    monkeypatch.setattr("services.llm_service.OPENAI_API_KEY", "k")
+    svc = LLMService("openai")
+    fake = FakeCompletions("{}")
+    svc._client = SimpleNamespace(chat=SimpleNamespace(completions=fake))
+    svc.generate_graph_json("T", "x")
+    assert "temperature" not in fake.calls[0]
+    assert fake.calls[0]["reasoning_effort"] == "low"
+
+
 def test_custom_model_sends_no_temperature(monkeypatch):
     svc, fake = custom_service(monkeypatch)
     svc.generate_graph_json("T", "x")

@@ -271,7 +271,7 @@ class LLMService:
                 raise ValueError("No OPENAI_API_KEY in environmental variables")
             self._client = OpenAI(api_key=OPENAI_API_KEY, max_retries=0)
             self._model = OPENAI_MODEL
-            self._extra |= {"response_format": {"type": "json_object"}}
+            self._extra = {"reasoning_effort": "low", "response_format": {"type": "json_object"}}
         elif provider.startswith(CUSTOM_PROVIDER_PREFIX):
             provider_id = provider.removeprefix(CUSTOM_PROVIDER_PREFIX)
             config = custom_provider_config(scope, provider_id) if scope else None
